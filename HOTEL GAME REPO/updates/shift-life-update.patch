@@ -1,0 +1,389 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,3 +1,4 @@
++import { ShiftLife } from './shiftLife.js';
+ import { expandCity, RideableBike, createBike } from './cityExpansion.js';
+ import { detailFirstPersonHands } from './models.js';
+ import * as THREE from 'three';
+@@ -183,7 +184,7 @@
+ fpHandle.rotation.x = Math.PI / 2.6;
+ const fpHead = new THREE.Mesh(
+   new THREE.CylinderGeometry(0.16, 0.14, 0.045, 16),
+-  new THREE.MeshStandardMaterial({ color: 0x1f2421, metalness: 0.75, roughness: 0.3 })
++  new THREE.MeshStandardMaterial({ color: 0x8e9b9e, metalness: 0.38, roughness: 0.38, emissive: 0x242c2e })
+ );
+ fpHead.position.set(0, 0.09, -0.22);
+ fpHead.rotation.x = Math.PI / 3;
+@@ -223,6 +224,7 @@
+ // Remote Peer-to-Peer Connected Chefs (WebRTC & Multi-Tab BroadcastChannel)
+ const remoteChefs = new Map(); // peerId -> { id, name, mesh, x, z, rotY, held, lastHeldJson }
+ const mp = new ServerlessMultiplayer();
++const shiftLife = new ShiftLife(scene, world, {sun:dirLight, hemi:hemiLight, kitchen:kitchenWarmLight, dining:diningLoungeLight});
+ 
+ // Click-to-walk ring indicator
+ const clickMarker = new THREE.Mesh(
+@@ -667,6 +669,7 @@
+         type: 'guest_action',
+         action: { kind: 'serve_table', tableId: tbl.id, dishId: actor.held.dishId }
+       });
++      shiftLife.event('served');
+       actor.held = null;
+       refreshChefHeldVisual(actor);
+       sound.playCash();
+@@ -746,6 +749,7 @@
+   const payout = Math.round(cust.recipe.price * tier.tipMultiplier * speedTip * vipMult * state.combo);
+   state.coins += payout;
+   state.totalServed += 1;
++  shiftLife.served(cust, payout, serverActor === player);
+ 
+   cust.phase = 'eating';
+   cust.eatTimer = 8.5;
+@@ -1225,6 +1229,11 @@
+   setCameraMode(state.cameraMode);
+ }
+ bikeButton.addEventListener('click', toggleChefBike);
++const bikeViewButton = document.createElement('button');
++bikeViewButton.id = 'btn-bike-view'; bikeViewButton.textContent = '👀 Bike POV'; bikeViewButton.hidden = true;
++document.body.appendChild(bikeViewButton);
++bikeViewButton.onclick = () => setCameraMode(state.cameraMode === 3 ? 1 : 3);
++
+ const keys = {};
+ window.addEventListener('keydown', (e) => {
+   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+@@ -1250,7 +1259,7 @@
+ 
+   if (!state.started) return;
+   if (e.code === 'KeyB' && !e.repeat) { toggleChefBike(); return; }
+-  if (chefBike.active && ['KeyE', 'Space', 'KeyF', 'KeyQ', 'KeyV', 'KeyC'].includes(e.code)) return;
++  if (chefBike.active && ['KeyE', 'Space', 'KeyF', 'KeyQ'].includes(e.code)) return;
+ 
+   if (e.code === 'KeyE' || e.code === 'Space') {
+     e.preventDefault();
+@@ -1352,7 +1361,7 @@
+   const hitPoint = new THREE.Vector3();
+   if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
+ 
+-  const hx = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.x, -10.0, 10.0) : THREE.MathUtils.clamp(hitPoint.x, -100.0, 100.0);
++  const hx = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.x, -10.0, 10.0) : THREE.MathUtils.clamp(hitPoint.x, -220.0, 220.0);
+   const hz = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.z, 0.9, 7.6) : THREE.MathUtils.clamp(hitPoint.z, -7.2, 21.8);
+ 
+   // Check if user clicked on/near a Kitchen Station (Ground floor only)
+@@ -2125,6 +2134,9 @@
+ // Guest applies authoritative World State snapshot from Host
+ mp.onWorldSync = (snap) => {
+   if (!snap) return;
++  if (Number.isFinite(snap.shiftMinute)) shiftLife.data.minute = snap.shiftMinute;
++  if (Array.isArray(snap.reviews)) shiftLife.data.reviews = snap.reviews.slice(-30);
++  if (snap.daily && typeof snap.daily.date === "string") shiftLife.data.daily = snap.daily;
+   let tierChanged = false;
+   if (snap.hotelLevel && snap.hotelLevel !== state.hotelLevel) {
+     state.hotelLevel = snap.hotelLevel;
+@@ -2214,6 +2226,9 @@
+ 
+ function buildWorldSnapshot() {
+   return {
++    shiftMinute: shiftLife.data.minute,
++    reviews: shiftLife.data.reviews,
++    daily: shiftLife.data.daily,
+     coins: state.coins,
+     totalServed: state.totalServed,
+     hotelLevel: state.hotelLevel,
+@@ -2394,10 +2409,12 @@
+ });
+ 
+ function setCameraMode(mode, silent = false) {
++  if (chefBike.active) mode = mode === 3 ? 3 : 1;
+   state.cameraMode = mode;
+   const isFPV = mode === 3;
+   player.mesh.visible = !isFPV;
+   fpvHandsGroup.visible = isFPV;
++  fpvPan.visible = !chefBike.active;
+   const cross = document.getElementById('fpv-crosshair');
+   if (cross) cross.style.display = isFPV ? 'flex' : 'none';
+   const fpvBtn = document.getElementById('btn-fpv');
+@@ -2555,7 +2572,7 @@
+       }
+     } else {
+       // Outside flanking the hotel walls
+-      actor.x = THREE.MathUtils.clamp(actor.x, -100.0, 100.0);
++      actor.x = THREE.MathUtils.clamp(actor.x, -220.0, 220.0);
+       actor.z = THREE.MathUtils.clamp(actor.z, -8.0, 22.0);
+       if (Math.abs(actor.x) < 11.45 && actor.z < 8.5) {
+         actor.x = prevX < 0 ? -11.45 : 11.45;
+@@ -2563,7 +2580,7 @@
+     }
+   } else {
+     // OUTSIDE IN KOZHIKODE CITY STREET! (Sidewalks, Main Road, Zebra Crossing & Shops up to z = 22.0!)
+-    actor.x = THREE.MathUtils.clamp(actor.x, -100.0, 100.0);
++    actor.x = THREE.MathUtils.clamp(actor.x, -220.0, 220.0);
+     actor.z = THREE.MathUtils.clamp(actor.z, 7.6, 22.0); // Far shopfront wall at z = 22.2
+   }
+ }
+@@ -2649,9 +2666,16 @@
+       resolveActorFloorAndBounds(player, prevP1X, prevP1Z);
+     }
+ 
++    bikeViewButton.hidden = !chefBike.active;
++    bikeViewButton.textContent = state.cameraMode === 3 ? "🎥 Bike Follow" : "👀 Bike POV";
+     bikeButton.textContent = chefBike.active ? `🛑 ${Math.round(Math.abs(chefBike.speed) * 3.6)} km/h · ഇറങ്ങുക` : '🏍️ Bike [B]';
+     bikeButton.hidden = !chefBike.active && (player.z < 8 || Math.hypot(player.x - chefBike.mesh.position.x, player.z - chefBike.mesh.position.z) > 5);
+-    if (chefBike.active) { player.mesh.visible = true; fpvHandsGroup.visible = false; }
++    if (chefBike.active) {
++      player.mesh.visible = state.cameraMode !== 3;
++      fpvHandsGroup.visible = state.cameraMode === 3;
++      fpvPan.visible = false; fpvCarryAnchor.visible = false;
++      if (state.cameraMode === 3) { state.fpvYaw = chefBike.heading; state.fpvPitch = -.2; }
++    } else { fpvPan.visible = true; fpvCarryAnchor.visible = true; }
+     player.mesh.position.set(player.x, (player.y || 0) + stepBob, player.z);
+     player.mesh.rotation.y = player.rotY;
+ 
+@@ -2848,6 +2872,7 @@
+           st.processTimer = 0;
+           st.heldItem = st.processOutput;
+           st.processOutput = null;
++          shiftLife.event('processed');
+           refreshStationHeldVisual(st);
+           sound.playDing();
+           spawnParticles(st.x, 1.3, st.z, 0x4ade80, 10, 1.5);
+@@ -2989,6 +3014,8 @@
+     }
+   }
+ 
++  shiftLife.update(dt, player, state, customers, mp.role, STATION_PROCESSES);
++
+   // 6. Update 3D Particles
+   for (let i = particles.length - 1; i >= 0; i--) {
+     const p = particles[i];
+@@ -3014,7 +3041,7 @@
+       Math.hypot(joystick.dx, joystick.dy) > 0.1 || keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD']
+         ? Math.sin(now * 0.016) * 0.045
+         : 0;
+-    const eyeY = py + 1.48 + bob;
++    const eyeY = chefBike.active ? 1.62 : py + 1.48 + bob;
+     camera.position.set(player.x, eyeY, player.z);
+     const lookDist = 6.0;
+     const lx = player.x + Math.sin(state.fpvYaw) * Math.cos(state.fpvPitch) * lookDist;
+--- a/src/models.js
++++ b/src/models.js
+@@ -169,9 +169,9 @@
+   const panHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.42, 8), getMat(0x222222, 0.4, 0.6));
+   panHandle.rotation.x = Math.PI / 2;
+   panHandle.position.z = 0.2;
+-  const panHead = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.06, 16), getMat(0x1f2421, 0.35, 0.75));
++  const panHead = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.06, 16), getMat(0x8e9b9e, 0.38, 0.38, 0x242c2e));
+   panHead.position.set(0, 0, 0.48);
+-  const panRim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.065, 14), getMat(0x59636a, 0.32, 0.8));
++  const panRim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.065, 14), getMat(0xa7b4b7, 0.4, 0.35, 0x202627));
+   panRim.position.set(0, 0.005, 0.48);
+   const steelRim = new THREE.Mesh(new THREE.TorusGeometry(.205, .014, 6, 20), getMat(0xb9c0c2, .25, .85));
+   steelRim.rotation.x = Math.PI / 2; steelRim.position.set(0, .04, .48);
+--- a/src/cityExpansion.js
++++ b/src/cityExpansion.js
+@@ -39,12 +39,12 @@
+ 
+ export function expandCity(world) {
+   const group = new THREE.Group(); world.cityGroup.add(group);
+-  // A 208-metre drivable boulevard, preserving the original hotel and shopfronts.
+-  box(group, 216, .06, 26, 0x536254, 0, -.12, 15);
+-  box(group, 208, .045, 8.2, 0x242b30, 0, -.035, 15.3);
+-  box(group, 208, .045, 3, 0xa5a49b, 0, -.025, 9.7);
+-  box(group, 208, .045, 3, 0xa5a49b, 0, -.025, 21);
+-  for (let x = -100; x <= 100; x += 5) {
++  // A 448-metre drivable boulevard, preserving the original hotel and shopfronts.
++  box(group, 456, .06, 26, 0x536254, 0, -.12, 15);
++  box(group, 448, .045, 8.2, 0x242b30, 0, -.035, 15.3);
++  box(group, 448, .045, 3, 0xa5a49b, 0, -.025, 9.7);
++  box(group, 448, .045, 3, 0xa5a49b, 0, -.025, 21);
++  for (let x = -220; x <= 220; x += 5) {
+     if (Math.abs(x) > 58) box(group, 2.3, .012, .16, 0xe1c56d, x, .012, 15.3);
+     if (Math.abs(x) < 40) continue;
+     const h = 5 + ((Math.abs(x) * 7) % 9);
+@@ -89,7 +89,7 @@
+       toast('🏍️ ബൈക്ക് ഹോട്ടലിന് മുന്നിൽ — അടുത്തേക്ക് നടക്കൂ'); return;
+     }
+     if (player.held) { toast('🍽️ ആദ്യം കയ്യിലെ ഭക്ഷണം കൗണ്ടറിൽ വെക്കൂ'); return; }
+-    this.active = true; this.lastCamera = state.cameraMode; state.cameraMode = 1;
++    this.active = true; this.lastCamera = state.cameraMode; state.cameraMode = 3;
+     player.targetPos = null; toast('🏍️ W മുന്നോട്ട് · S ബ്രേക്ക്/റിവേഴ്‌സ് · A/D തിരിക്കുക · B ഇറങ്ങുക');
+   }
+   update(dt, throttle, steer, player, vehicles) {
+@@ -98,9 +98,9 @@
+     if (Math.abs(throttle) < .05) this.speed *= Math.exp(-1.8 * dt);
+     this.heading -= steer * dt * 1.65 * Math.min(Math.abs(this.speed) / 3, 1) * Math.sign(this.speed);
+     const oldX = this.mesh.position.x, oldZ = this.mesh.position.z;
+-    this.mesh.position.x = THREE.MathUtils.clamp(oldX + Math.sin(this.heading) * this.speed * dt, -100, 100);
++    this.mesh.position.x = THREE.MathUtils.clamp(oldX + Math.sin(this.heading) * this.speed * dt, -220, 220);
+     this.mesh.position.z = THREE.MathUtils.clamp(oldZ + Math.cos(this.heading) * this.speed * dt, 9.2, 21.4);
+-    if (Math.abs(this.mesh.position.x) === 100 || this.mesh.position.z === 9.2 || this.mesh.position.z === 21.4) this.speed *= .8;
++    if (Math.abs(this.mesh.position.x) === 220 || this.mesh.position.z === 9.2 || this.mesh.position.z === 21.4) this.speed *= .8;
+     for (const v of vehicles) {
+       if (Math.abs(this.mesh.position.x - v.mesh.position.x) < (v.kind === 'bus' ? 2.8 : 1.8) && Math.abs(this.mesh.position.z - v.laneZ) < 1.25) {
+         this.mesh.position.set(oldX, 0, oldZ < 15.3 ? 10 : 20.6); this.speed = 0; break;
+--- a/src/style.css
++++ b/src/style.css
+@@ -1218,3 +1218,21 @@
+ @media (orientation: landscape) and (max-height: 600px) {
+   #btn-chef-bike { top: 53px; right: max(12px, env(safe-area-inset-right)); font-size: 11px; padding: 7px 10px; }
+ }
++
++#shift-life { position: fixed; left: max(10px,env(safe-area-inset-left)); top: 170px; z-index: 27; width: min(300px,65vw); color: #fff2cb; font: 12px/1.6 system-ui,sans-serif; pointer-events: none; }
++#shift-life button { pointer-events: auto; min-height: 36px; color: #ffedc9; background: #15282fed; border: 1px solid #b9a774; border-radius: 10px; padding: 5px 10px; cursor: pointer; }
++#shift-details { pointer-events: auto; background: #10202af2; padding: 12px; border-radius: 12px; max-height: 40vh; overflow-y: auto; }
++#shift-details h3 { font-size: 13px; margin: 8px 0; } #shift-details p { margin: 5px 0; }
++#shift-tutorial { background: #14282bdc; border-left: 3px solid #facc15; border-radius: 6px; padding: 7px 10px; margin-top: 5px; }
++#shift-tutorial:empty { display: none; }
++#btn-bike-view { position: fixed; top: 211px; right: max(16px,env(safe-area-inset-right)); z-index:28; border:1px solid #d5bc80; border-radius:12px; padding:10px; min-height:44px; background:#172a2eef; color:#fff1cd; cursor:pointer; }
++#btn-bike-view[hidden], #shift-life[hidden] { display:none; }
++@media (orientation: landscape) and (max-height: 600px) {
++  #shift-life { top: 119px; width: min(260px,33vw); font-size: 10px; }
++  #shift-tutorial { padding: 4px 7px; }
++  #shift-details { max-height: 33vh; }
++  #btn-bike-view { top: 103px; right:max(12px,env(safe-area-inset-right)); font-size:11px; min-height:36px; padding:5px 10px; }
++}
++@media (min-width: 861px) and (min-height: 601px) {
++  #shift-life { left: auto; right: 16px; top: 270px; }
++}
+--- /dev/null
++++ b/src/shiftLife.js
+@@ -0,0 +1,105 @@
++import * as THREE from 'three';
++
++const KEY = 'rahmath_shift_life_v1';
++const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`; };
++export function freshDaily() { return { date: localDay(), served: 0, earned: 0, perfect: 0 }; }
++export function starsFor(ratio) { return ratio >= .65 ? 5 : ratio >= .4 ? 4 : ratio >= .2 ? 3 : 2; }
++export class ShiftLife {
++  constructor(scene, world, lights) {
++    this.world = world; this.lights = lights;
++    this.data = { version: 1, tutorial: 0, reviews: [], daily: freshDaily(), minute: 8*60 };
++    try {
++      const saved = JSON.parse(localStorage.getItem(KEY));
++      if (saved?.version === 1) {
++        this.data.tutorial = Math.max(0, Math.min(5, Number(saved.tutorial) || 0));
++        this.data.reviews = Array.isArray(saved.reviews) ? saved.reviews.filter(r => Number.isFinite(r.stars) && r.stars >= 1 && r.stars <= 5 && typeof r.text === 'string').slice(-30) : [];
++        if (saved.daily?.date === localDay()) this.data.daily = { date: localDay(), ...Object.fromEntries(['served','earned','perfect'].map(k => [k, Math.max(0, Number(saved.daily[k]) || 0)])) };
++        if (Number.isFinite(saved.minute)) this.data.minute = saved.minute % 1440;
++      }
++    } catch (_) {}
++    this.arrow = new THREE.ArrowHelper(new THREE.Vector3(0,0,1), new THREE.Vector3(), 2, 0xfacc15, .5, .25);
++    scene.add(this.arrow); this.arrow.visible = false;
++    this.marker = new THREE.Mesh(new THREE.TorusGeometry(.6,.045,6,24), new THREE.MeshBasicMaterial({color:0xfacc15, depthTest:false}));
++    this.marker.rotation.x = Math.PI/2; scene.add(this.marker); this.marker.visible = false;
++    this.panel = document.createElement('section'); this.panel.id = 'shift-life';
++    this.panel.innerHTML = `<button id="shift-toggle" aria-expanded="false">🌤️ ഷിഫ്റ്റ്</button><div id="shift-details" hidden><h3>⭐ ഹോട്ടൽ റേറ്റിംഗ്</h3><div id="shift-rating"></div><div id="shift-reviews"></div><h3>🏅 ഇന്നത്തെ നേട്ടങ്ങൾ</h3><div id="shift-daily"></div><button id="shift-tutorial-replay">🎓 പരിശീലനം വീണ്ടും</button></div><div id="shift-tutorial" role="status"></div>`;
++    document.body.appendChild(this.panel);
++    const button = this.panel.querySelector('#shift-toggle'), details = this.panel.querySelector('#shift-details');
++    button.onclick = () => { details.hidden = !details.hidden; button.setAttribute('aria-expanded', String(!details.hidden)); };
++    this.panel.querySelector('#shift-tutorial-replay').onclick = () => { this.data.tutorial = 0; this.save(); };
++    this.accum = 0; this.saveAccum = 0; this.startPosition = null;
++    this.dayColor = new THREE.Color(0x8eb6ca); this.nightColor = new THREE.Color(0x101b36);
++    this.scene = scene;
++    this.guide = ['ഹോട്ടലിലൂടെ അല്പം നടക്കൂ (WASD / joystick)', 'മഞ്ഞ അമ്പ് കാണിക്കുന്ന കലവറയിൽ നിന്ന് ഒരു ചേരുവ എടുക്കൂ', 'ചേരുവ ശരിയായ സ്റ്റേഷനിൽ തയ്യാറാക്കൂ; Q സഹായിക്കും', 'മെനു നോക്കി ഒരു പൂർണ്ണ വിഭവം കയ്യിൽ എടുക്കൂ; Q സഹായിക്കും', 'അതേ വിഭവം ആവശ്യപ്പെട്ട കസ്റ്റമർക്ക് വിളമ്പൂ'];
++  }
++  save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (_) {} }
++  event(type) {
++    const steps = { pickup:1, processed:2, dish:3, served:4 };
++    if (steps[type] === this.data.tutorial) { this.data.tutorial++; this.save(); }
++  }
++  served(customer, payout, personal) {
++    if (this.data.daily.date !== localDay()) this.data.daily = freshDaily();
++    const stars = starsFor(customer.patience / customer.maxPatience);
++    const texts = {
++      5: ['അടിപൊളി രുചി! പെട്ടെന്ന് കിട്ടി. വീണ്ടും വരാം!', 'കോഴിക്കോടിന്റെ കൈപ്പുണ്യം! കൂട്ടുകാരെയും കൊണ്ടുവരാം.'],
++      4: ['നല്ല ഭക്ഷണം, നല്ല സേവനം. നന്ദിയുണ്ട്!', 'രുചി കൊള്ളാം. ഒരു സുലൈമാനി കൂടി വേണം!'],
++      3: ['ഭക്ഷണം നന്നായി, പക്ഷേ കുറച്ചു കാത്തിരുന്നു.', 'രുചി ഇഷ്ടമായി. സേവനം കുറച്ചുകൂടി വേഗത്തിലാക്കാം.'],
++      2: ['ഒരുപാട് കാത്തിരിക്കേണ്ടിവന്നു. അടുത്ത തവണ വേഗം തരണേ.', 'വിശന്നിട്ട് വയ്യായിരുന്നു. സേവനം മെച്ചപ്പെടുത്തണം.']
++    };
++    const options = texts[stars];
++    this.data.reviews.push({ stars, text:options[Math.floor(Math.random()*options.length)], dish:customer.recipe.name });
++    this.data.reviews = this.data.reviews.slice(-30);
++    this.data.daily.served++; this.data.daily.earned += payout; if (stars === 5) this.data.daily.perfect++;
++    if (personal) this.event('served'); this.save();
++  }
++  update(dt, player, state, customers, role, processes) {
++    this.panel.hidden = !state.started;
++    if (!state.started) return;
++    if (!this.startPosition) this.startPosition = {x:player.x,z:player.z};
++    if (this.data.tutorial === 0 && Math.hypot(player.x-this.startPosition.x,player.z-this.startPosition.z) > 2) { this.data.tutorial = 1; this.save(); }
++    if (player.held) this.event('pickup');
++    if (player.held?.dishId) this.event('dish');
++    if (this.data.daily.date !== localDay()) { this.data.daily = freshDaily(); this.save(); }
++    // 24 game hours in twelve real minutes; guests follow the authoritative host clock.
++    if (role !== 'guest') this.data.minute = (this.data.minute + dt*2) % 1440;
++    const hour = this.data.minute/60;
++    const daylight = THREE.MathUtils.smoothstep(Math.sin((hour-6)/24*Math.PI*2), -.12, .35);
++    this.scene.background.copy(this.nightColor).lerp(this.dayColor,daylight);
++    this.scene.fog.color.copy(this.scene.background);
++    this.lights.sun.intensity = .15 + daylight*1.6;
++    this.lights.sun.position.set(Math.cos(hour/24*Math.PI*2)*30, 8 + daylight*24, 12);
++    this.lights.hemi.intensity = .5 + daylight*.6;
++    this.lights.kitchen.intensity = 1.9 - daylight*.9; this.lights.dining.intensity = 1.7-daylight*.8;
++    let target;
++    const step = this.data.tutorial;
++    const urgent = customers.find(c => c.phase === 'waiting' && (!player.held?.dishId || c.recipe.id === player.held.dishId));
++    if (step === 0) target = {x:0,z:2,y:0};
++    if (step === 1) target = this.world.stations.find(s=>s.id==='pantry_produce');
++    if (step === 2) {
++      const id = player.held?.id;
++      const type = Object.keys(processes).find(t=>processes[t][id]);
++      target = this.world.stations.find(s=>s.type===(type || 'chop'));
++    }
++    if (step === 3) target = this.world.stations.find(s=>s.type==='counter');
++    if (step === 4 && urgent) target = urgent.table;
++    this.arrow.visible = this.marker.visible = !!target;
++    if (target) {
++      const dest = new THREE.Vector3(target.x, (target.y||0)+.25, target.z);
++      const origin = new THREE.Vector3(player.x,(player.y||0)+.25,player.z);
++      const delta = dest.clone().sub(origin);
++      if(delta.length()>.05) { this.arrow.position.copy(origin); this.arrow.setDirection(delta.normalize()); this.arrow.setLength(Math.min(2.4,origin.distanceTo(dest)),.45,.22); }
++      this.marker.position.copy(dest);
++    }
++    this.accum += dt; this.saveAccum += dt;
++    if(this.saveAccum>15) { this.saveAccum=0; this.save(); }
++    if(this.accum<.4) return; this.accum=0;
++    const h=String(Math.floor(hour)).padStart(2,'0'), m=String(Math.floor(this.data.minute%60)).padStart(2,'0');
++    this.panel.querySelector('#shift-toggle').textContent = `${daylight>.5?'☀️':'🌙'} ${h}:${m} · ⭐ ഹോട്ടൽ / നേട്ടങ്ങൾ`;
++    this.panel.querySelector('#shift-tutorial').textContent = step<5 ? `🎓 ${step+1}/5 · ${this.guide[step]}` : '';
++    const reviews=this.data.reviews; const average=reviews.length ? reviews.reduce((sum,r)=>sum+r.stars,0)/reviews.length : 0;
++    this.panel.querySelector('#shift-rating').textContent = reviews.length ? `⭐ ${average.toFixed(1)} / 5 · ${reviews.length} അഭിപ്രായങ്ങൾ` : 'ആദ്യ അഭിപ്രായത്തിനായി കാത്തിരിക്കുന്നു';
++    const reviewBox=this.panel.querySelector('#shift-reviews'); reviewBox.replaceChildren(...reviews.slice(-3).reverse().map(r=>{const p=document.createElement('p');p.textContent=`${'★'.repeat(r.stars)} ${r.text}`;return p;}));
++    const daily=this.data.daily;
++    this.panel.querySelector('#shift-daily').replaceChildren(...[[daily.served,5,'5 വിഭവങ്ങൾ വിളമ്പുക'],[daily.earned,200,'₹200 സമ്പാദിക്കുക'],[daily.perfect,3,'3 മികച്ച അഭിപ്രായങ്ങൾ നേടുക']].map(([value,goal,label])=>{const p=document.createElement('p'); p.textContent=`${value>=goal?'🏅':'◻️'} ${label} · ${Math.min(value,goal)}/${goal}`; return p;}));
++  }
++}
+--- /dev/null
++++ b/tests/shift-life.mjs
+@@ -0,0 +1,22 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import {ShiftLife, starsFor} from '../src/shiftLife.js';
++const store = new Map();
++globalThis.localStorage = {getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
++function element() {return {hidden:false, textContent:'', children:new Map(),appendChild(){},setAttribute(){},replaceChildren(){},querySelector(id){if(!this.children.has(id)) this.children.set(id,element());return this.children.get(id);}};}
++globalThis.document = {createElement:element, body:element()};
++const scene = new THREE.Scene();scene.background = new THREE.Color();scene.fog = new THREE.Fog(0,1,100);
++const lights = {sun:new THREE.DirectionalLight(),hemi:new THREE.HemisphereLight(),kitchen:new THREE.PointLight(),dining:new THREE.PointLight()};
++const life = new ShiftLife(scene,{stations:[]},lights);
++const p={x:0,y:0,z:0,held:null}, state={started:true};
++life.update(.5,p,state,[],'host',{});p.x=3;life.update(.5,p,state,[],'host',{});assert.equal(life.data.tutorial,1);
++life.event('pickup');life.event('processed');life.event('dish');
++const c={patience:80,maxPatience:100,recipe:{name:'പഴം പൊരി'}};
++life.served(c,50,true);assert.equal(life.data.tutorial,5);assert.equal(life.data.reviews[0].stars,5);assert.equal(life.data.daily.served,1);
++for(let i=0;i<6;i++)life.served(c,50,false);
++assert.ok(life.data.daily.served>=5 && life.data.daily.earned>=200 && life.data.daily.perfect>=3);
++assert.equal(starsFor(.1),2);
++life.save();const reloaded=new ShiftLife(scene,{stations:[]},lights);assert.equal(reloaded.data.tutorial,5);
++const minute=life.data.minute;life.update(1,p,state,[],'guest',{});assert.equal(life.data.minute,minute);
++life.data.daily.date='2000-1-1';life.update(1,p,state,[],'host',{});assert.equal(life.data.daily.served,0);
++console.log('PASS: five tutorial steps, ratings, daily goals, persistence, date rollover, guest clock authority.');
+--- a/tests/city-stage1.mjs
++++ b/tests/city-stage1.mjs
+@@ -15,7 +15,7 @@
+ assert.ok(bike.speed > 9 && player.x > 8);
+ bike.toggle(player, state, toast); assert.equal(bike.active, true);
+ for (let i=0; i<600; i++) bike.update(1/60, 1, .5, player, []);
+-assert.ok(player.x >= -100 && player.x <= 100 && player.z >= 9.2 && player.z <= 21.4);
++assert.ok(player.x >= -220 && player.x <= 220 && player.z >= 9.2 && player.z <= 21.4);
+ bike.speed = 0; bike.toggle(player, state, toast); assert.equal(bike.active, false); assert.equal(state.cameraMode, 3); assert.equal(player.y, 0);
+ const world = {cityGroup: new THREE.Group(), stations: []}; expandCity(world); assert.ok(world.cityGroup.children.length > 0);
+ for (const model of [createChefModel(), createCustomerModel()]) {

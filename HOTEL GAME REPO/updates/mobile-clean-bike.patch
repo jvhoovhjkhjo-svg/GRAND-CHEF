@@ -1,0 +1,103 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -3175,6 +3175,7 @@
+   controlCoach.update(player,state.started,isTouchPrimary());
+   shiftLife.update(dt, player, state, customers, mp.role, STATION_PROCESSES);
+   updateRoadHorns(dt);
++  sound.updateBikeEngine(state.started && chefBike.active,chefBike.speed);
+   if (Math.floor(now / 1000) !== supplyUiSecond) { supplyUiSecond=Math.floor(now / 1000); renderSupplyUI(); qualitySurfaces.decorate(); }
+ 
+   // 6. Update 3D Particles
+@@ -3259,5 +3260,14 @@
+   updateWorldLabels();
+ }
+ 
++// Compact touch HUD: secondary features remain one tap away.
++const mobileMore=document.createElement('button');mobileMore.id='mobile-more';mobileMore.textContent='☰';mobileMore.type='button';mobileMore.setAttribute('aria-label','More game controls');mobileMore.setAttribute('aria-expanded','false');
++document.getElementById('top-hud').appendChild(mobileMore);
++const shiftShortcut=document.createElement('button');shiftShortcut.className='hud-btn';shiftShortcut.textContent='🌤️ Shift';shiftShortcut.onclick=()=>document.getElementById('shift-toggle').click();document.querySelector('.hud-right').appendChild(shiftShortcut);
++mobileMore.onclick=()=>{const open=document.body.classList.toggle('mobile-more-open');mobileMore.setAttribute('aria-expanded',String(open));};
++document.querySelector('.hud-right').addEventListener('click',()=>{document.body.classList.remove('mobile-more-open');mobileMore.setAttribute('aria-expanded','false');});
++document.addEventListener('visibilitychange',()=>{if(document.hidden)sound.updateBikeEngine(false);});
++window.addEventListener('pagehide',()=>sound.updateBikeEngine(false));
++
+ // Start render loop immediately so 3D hotel shines behind welcome card!
+ requestAnimationFrame(animate);
+--- a/src/audio.js
++++ b/src/audio.js
+@@ -19,6 +19,7 @@
+ 
+   toggleMute() {
+     this.muted = !this.muted;
++    if(this.muted)this.updateBikeEngine(false);
+     return this.muted;
+   }
+ 
+@@ -139,6 +140,28 @@
+     setTimeout(() => this.playTone(420, 'sine', 0.18, 0.16, 680), 65);
+   }
+ 
++  updateBikeEngine(riding, speed = 0) {
++    if (!riding || this.muted || document.hidden) {
++      if(this.bikeEngine){const e=this.bikeEngine;this.bikeEngine=null;
++        e.gain.gain.setTargetAtTime(0,this.ctx.currentTime,.035);
++        e.osc.stop(this.ctx.currentTime+.18);e.overtone.stop(this.ctx.currentTime+.18);
++        setTimeout(()=>{e.gain.disconnect();e.filter.disconnect();},240);
++      }return;
++    }
++    this.init();if(!this.ctx)return;
++    if(!this.bikeEngine){
++      const osc=this.ctx.createOscillator(),overtone=this.ctx.createOscillator(),gain=this.ctx.createGain(),filter=this.ctx.createBiquadFilter();
++      osc.type='sawtooth';overtone.type='triangle';filter.type='lowpass';filter.frequency.value=430;gain.gain.value=0;
++      osc.connect(filter);overtone.connect(filter);filter.connect(gain);gain.connect(this.ctx.destination);
++      osc.start();overtone.start();this.bikeEngine={osc,overtone,gain,filter};
++    }
++    const e=this.bikeEngine,t=this.ctx.currentTime, throttle=Math.min(1,Math.abs(speed)/15);
++    e.osc.frequency.setTargetAtTime(36+throttle*82,t,.1);
++    e.overtone.frequency.setTargetAtTime(72+throttle*164,t,.1);
++    e.filter.frequency.setTargetAtTime(360+throttle*750,t,.1);
++    e.gain.gain.setTargetAtTime(.025+throttle*.035,t,.07);
++  }
++
+   playTrafficHorn(kind, distance = 8, pan = 0) {
+     if (this.muted || !['bus','auto'].includes(kind)) return false;
+     this.init(); if (!this.ctx) return false;
+--- a/src/style.css
++++ b/src/style.css
+@@ -1266,3 +1266,36 @@
+ @media(orientation:landscape) and (max-height:600px){#control-coach{bottom:145px;max-width:48vw;font-size:10px;padding:5px 8px;gap:6px}#control-coach button{font-size:10px;padding:3px 6px;min-height:28px}}
+ /* Narrow desktop windows are not touch devices. */
+ @media (pointer:fine){#mobile-controls{display:none!important}}
++
++/* Touch-only compact HUD, including browser chrome/safe-area constrained screens. */
++#mobile-more{display:none}
++@media(pointer:coarse){
++  #top-hud{top:max(5px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));flex-direction:row;align-items:center;gap:5px}
++  .hud-left{flex:1;gap:5px;min-width:0;flex-wrap:nowrap}
++  .hotel-badge{padding:5px 7px;max-width:130px}.hotel-name{font-size:10px;max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
++  .hotel-sub,.stat-lbl,.rep-pill{display:none}.stat-pill{padding:5px 8px}.stat-val{font-size:12px}
++  #mobile-more{display:block;pointer-events:auto;min-width:42px;min-height:40px;border:1px solid #ffffff45;border-radius:12px;background:#14282bea;color:#fff;font-size:22px}
++  #top-hud .hud-right{display:none;position:absolute;top:46px;right:0;max-width:min(320px,85vw);padding:10px;background:#10252afa;border:1px solid #dfca864f;border-radius:14px;flex-wrap:wrap;gap:8px;z-index:60}
++  body.mobile-more-open #top-hud .hud-right{display:flex}
++  #top-hud .hud-right .hud-btn{display:flex;min-width:44px;min-height:44px}
++  #fpv-hint-banner,#world-labels,#shift-toggle,.prompt-keys,.desktop-bonk-btn{display:none!important}
++  #orders-rail{top:52px;left:8px;right:auto;width:min(52vw,260px);max-height:63px;overflow:auto}.rail-title,.ticket-guide{display:none}
++  #orders-list{display:flex;flex-direction:row;gap:5px;overflow-x:auto}.order-ticket{min-width:119px;max-width:119px;padding:4px 6px}.ticket-top{font-size:10px}
++  #supply-panel{top:53px;left:auto;right:8px;transform:none}.supply-toolbar{justify-content:flex-end}.supply-toolbar button{min-height:34px!important;font-size:10px}
++  #shift-life{top:auto;bottom:155px;left:50%;transform:translateX(-50%);width:min(310px,52vw);font-size:10px}
++  #shift-tutorial{padding:4px 7px;max-height:48px;overflow:auto}
++  body:has(#control-coach:not([hidden])) #shift-tutorial{display:none}
++  #control-coach{bottom:155px;max-width:52vw;font-size:10px;padding:5px 8px}
++  #shop-waypoint{top:103px!important;font-size:9px;max-width:150px}
++  #chef-action-bar{left:130px;right:155px;bottom:max(8px,env(safe-area-inset-bottom));transform:none;max-width:none;gap:3px}
++  #held-card{display:none}.prompt-card{padding:4px 8px}.prompt-title{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
++  #joystick-zone{left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom))}
++  #mobile-actions{right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
++  #shift-details{position:fixed;bottom:0;max-height:60dvh;overflow:auto;width:min(300px,80vw)}
++  #customer-dialogue{max-width:45vw!important;font-size:10px!important}
++}
++@media(pointer:coarse) and (orientation:portrait){
++  #chef-action-bar{left:85px;right:95px;bottom:150px}
++  #control-coach,#shift-life{bottom:220px;max-width:84vw;width:84vw}
++  #orders-rail{width:55vw}#shop-waypoint{top:130px!important}
++}
