@@ -1,0 +1,48 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -1636,7 +1636,8 @@
+     const lvl = state.toolLevels[cfg.id] || 1;
+     const isMax = lvl >= cfg.maxLevel;
+     const cost = Math.round(cfg.baseCost * Math.pow(cfg.costScale, lvl - 1));
+-    const canAfford = !isMax && state.coins >= cost;
++    const hireLocked = cfg.id==='sousChef' && (state.hotelLevel<(cfg.minHotelLevel||3) || mp.role==='guest');
++    const canAfford = !isMax && !hireLocked && state.coins >= cost;
+     const tierName = cfg.tiers[Math.min(lvl - 1, cfg.tiers.length - 1)];
+     const nextTierName = !isMax ? cfg.tiers[Math.min(lvl, cfg.tiers.length - 1)] : 'MAXED';
+ 
+@@ -1659,12 +1660,12 @@
+         <p style="font-size:0.75rem;color:#cbd5e1;margin-top:7px;line-height:1.35;">${cfg.desc}</p>
+       </div>
+       <button class="buy-btn" ${canAfford ? '' : 'disabled'}>
+-        ${isMax ? '✨ MAX LEVEL' : `⬆️ ${nextTierName} (₹${cost.toLocaleString()})`}
++        ${hireLocked ? (mp.role==='guest' ? '🔒 Host മാത്രം hire ചെയ്യാം' : '🔒 Hotel Level 3-ൽ തുറക്കും') : isMax ? '✨ MAX LEVEL' : `${cfg.id==='sousChef'?'👨‍🍳 Hire':'⬆️'} ${nextTierName} (₹${cost.toLocaleString()})`}
+       </button>
+     `;
+ 
+     card.querySelector('button').onclick = () => {
+-      if (isMax || state.coins < cost) return;
++      if (isMax || state.coins < cost || (cfg.id==='sousChef' && (state.hotelLevel<(cfg.minHotelLevel||3) || mp.role==='guest'))) return;
+       state.coins -= cost;
+       state.toolLevels[cfg.id] = lvl + 1;
+       sound.playUpgrade();
+--- a/src/gameData.js
++++ b/src/gameData.js
+@@ -637,13 +637,14 @@
+   },
+   sousChef: {
+     id: 'sousChef',
+-    name: 'സഹായി ഷെഫ് റോബോട്ടുകൾ (Helper Chefs)',
+-    icon: '🤖',
+-    baseCost: 450,
++    name: 'സഹായി ഷെഫിനെ നിയമിക്കുക (Assistant Chef)',
++    icon: '👨‍🍳',
++    minHotelLevel: 3,
++    baseCost: 150,
+     costScale: 2.35,
+     maxLevel: 5,
+     tiers: ['സഹായി ഇല്ല', '1x സഹായി ഷെഫ്', '2x ഫാസ്റ്റ് ഷെഫുകൾ', '3x മാസ്റ്റർ ഷെഫുകൾ', '4x എലൈറ്റ് ടീം'],
+-    desc: 'തനിയെ ഭക്ഷണം പാകം ചെയ്ത് 1-ാം നിലയിലും 2-ാം നിലയിലും വിളമ്പുന്ന റോബോട്ട് ഷെഫുകൾ!'
++    desc: 'Hotel Level 3-ൽ ആദ്യ സഹായിയെ ₹150-ന് നിയമിക്കാം. Pantry stock ഉപയോഗിച്ച് ഭക്ഷണം പാകം ചെയ്ത് customers-ന് വിളമ്പും. ഒറ്റത്തവണ hire charge; കൂടുതൽ സഹായികൾക്ക് വില കൂടും.'
+   },
+   decorAmbiance: {
+     id: 'decorAmbiance',

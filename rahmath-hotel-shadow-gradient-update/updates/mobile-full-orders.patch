@@ -1,0 +1,38 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -3260,6 +3260,10 @@
+   updateWorldLabels();
+ }
+ 
++const ordersExpand=document.createElement('button');ordersExpand.id='orders-expand';ordersExpand.type='button';ordersExpand.textContent='🧾 Orders · ⤢ Full';ordersExpand.setAttribute('aria-expanded','false');
++document.getElementById('orders-rail').prepend(ordersExpand);
++ordersExpand.onclick=()=>{const expanded=document.getElementById('orders-rail').classList.toggle('orders-expanded');ordersExpand.textContent=expanded?'✕ Close full orders':'🧾 Orders · ⤢ Full';ordersExpand.setAttribute('aria-expanded',String(expanded));};
++
+ // Compact touch HUD: secondary features remain one tap away.
+ const mobileMore=document.createElement('button');mobileMore.id='mobile-more';mobileMore.textContent='☰';mobileMore.type='button';mobileMore.setAttribute('aria-label','More game controls');mobileMore.setAttribute('aria-expanded','false');
+ document.getElementById('top-hud').appendChild(mobileMore);
+--- a/src/style.css
++++ b/src/style.css
+@@ -1299,3 +1299,22 @@
+   #control-coach,#shift-life{bottom:220px;max-width:84vw;width:84vw}
+   #orders-rail{width:55vw}#shop-waypoint{top:130px!important}
+ }
++
++/* Orders remain readable in compact phone view; full panel is opt-in. */
++#orders-expand{display:none}
++@media(pointer:coarse){
++  #orders-rail{top:95px;left:8px;right:8px;width:auto;max-height:29dvh;display:flex;flex-direction:column;overflow:hidden;gap:4px;pointer-events:auto}
++  #orders-expand{display:block;align-self:flex-start;flex-shrink:0;min-height:34px;padding:5px 10px;border:1px solid #e4cd8755;border-radius:9px;background:#14282bed;color:#ffeabd;font:600 11px system-ui;cursor:pointer}
++  #orders-list{display:flex;flex-direction:column;width:100%;overflow-y:auto;overflow-x:hidden;gap:5px;min-height:0;scrollbar-width:thin;touch-action:pan-y}
++  #orders-rail .order-ticket{flex:0 0 auto;min-width:0;max-width:none;width:100%;padding:7px 9px}
++  #orders-rail .ticket-top{font-size:11px;white-space:normal;flex-wrap:wrap;gap:4px}
++  #orders-rail .ticket-top>span:first-child{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;flex:1;min-width:0}
++  #orders-rail .ticket-guide{display:block;font-size:10px;line-height:1.6;white-space:normal;overflow:visible;overflow-wrap:anywhere}
++  #orders-rail.orders-expanded{position:fixed;inset:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));z-index:100;max-height:none;width:auto;background:#0c2025fa;padding:12px;border:1px solid #cfb46e;border-radius:15px;box-shadow:0 0 0 100vmax #0008}
++  #orders-rail.orders-expanded .ticket-top{font-size:14px}
++  #orders-rail.orders-expanded .ticket-guide{font-size:12px}
++  #orders-rail.orders-expanded #orders-expand{align-self:flex-end;min-height:44px}
++}
++@media(pointer:coarse) and (orientation:landscape){
++  #orders-rail:not(.orders-expanded){top:51px;right:auto;width:min(38vw,320px);max-height:32dvh}
++}
