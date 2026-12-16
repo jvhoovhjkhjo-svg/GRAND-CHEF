@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {renderPixelRatio} from '../src/visualQuality.js';
+import {ControlCoach} from '../src/controlCoach.js';
+const store=new Map();globalThis.localStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
+const make=()=>({hidden:false,setAttribute(){},append(){}});globalThis.document={createElement:make,body:{appendChild(){}}};
+const coach=new ControlCoach();for(const kind of ['move','look','use','bonk','camera'])coach.record(kind);assert.equal(coach.step,5);assert.equal(new ControlCoach().step,5);coach.replay();assert.equal(coach.step,0);coach.record('camera');assert.equal(coach.step,0);
+assert.ok(renderPixelRatio(1000,600,1,false)>1);assert.ok(renderPixelRatio(4000,2500,3,true)<=1);assert.ok(renderPixelRatio(844,390,3,true)<=2);
+const source=fs.readFileSync('src/main.js','utf8');
+const gate=source.slice(source.indexOf('function canUseGrocery()'),source.indexOf('function renderSupplyUI()'));
+const context=vm.createContext({state:{started:true},chefBike:{active:false},player:{x:0,y:0,z:0},SHOP:{x:90,z:21},Math});vm.runInContext(gate,context);assert.equal(context.canUseGrocery(),false);context.player.x=90;context.player.z=21;assert.equal(context.canUseGrocery(),true);context.chefBike.active=true;assert.equal(context.canUseGrocery(),false);context.chefBike.active=false;context.player.y=3.6;assert.equal(context.canUseGrocery(),false);
+const start=source.indexOf('function updateRoadHorns(dt)');const end=source.indexOf('// ============================================================================',start);
+let calls=[];const ctx=vm.createContext({roadHornCooldown:0,state:{started:true},sound:{muted:false,playTrafficHorn:(...args)=>{calls.push(args);return true}},player:{x:0,y:0,z:13},world:{vehicles:[{kind:'bus',laneZ:13.4,mesh:{position:{x:4}}}]},performance:{now:()=>10000},Math});vm.runInContext(source.slice(start,end),ctx);ctx.updateRoadHorns(.1);assert.equal(calls[0][0],'bus');ctx.updateRoadHorns(.1);assert.equal(calls.length,1);ctx.roadHornCooldown=0;ctx.player.z=6;ctx.updateRoadHorns(10);assert.equal(calls.length,1);ctx.player.z=13;ctx.sound.muted=true;ctx.updateRoadHorns(10);assert.equal(calls.length,1);ctx.sound.muted=false;ctx.world.vehicles=[{kind:'auto',laneZ:13,mesh:{position:{x:2}}}];ctx.updateRoadHorns(10);assert.equal(calls[1][0],'auto');
+console.log('PASS: controls persistence/order/replay, bounded supersampling, shop-only gating incl. bike/floor, bus/auto horns, cooldown, mute and inside-hotel silence.');

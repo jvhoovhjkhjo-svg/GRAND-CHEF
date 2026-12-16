@@ -1,0 +1,222 @@
+--- a/src/shiftLife.js
++++ b/src/shiftLife.js
+@@ -1,3 +1,4 @@
++import { SHOP } from './supplies.js';
+ import * as THREE from 'three';
+ 
+ const KEY = 'rahmath_shift_life_v1';
+@@ -11,7 +12,7 @@
+     try {
+       const saved = JSON.parse(localStorage.getItem(KEY));
+       if (saved?.version === 1) {
+-        this.data.tutorial = Math.max(0, Math.min(5, Number(saved.tutorial) || 0));
++        this.data.tutorial = Math.max(0, Math.min(8, Number(saved.tutorial) || 0));
+         this.data.reviews = Array.isArray(saved.reviews) ? saved.reviews.filter(r => Number.isFinite(r.stars) && r.stars >= 1 && r.stars <= 5 && typeof r.text === 'string').slice(-30) : [];
+         if (saved.daily?.date === localDay()) this.data.daily = { date: localDay(), ...Object.fromEntries(['served','earned','perfect'].map(k => [k, Math.max(0, Number(saved.daily[k]) || 0)])) };
+         if (Number.isFinite(saved.minute)) this.data.minute = saved.minute % 1440;
+@@ -30,11 +31,11 @@
+     this.accum = 0; this.saveAccum = 0; this.startPosition = null;
+     this.dayColor = new THREE.Color(0x8eb6ca); this.nightColor = new THREE.Color(0x101b36);
+     this.scene = scene;
+-    this.guide = ['ഹോട്ടലിലൂടെ അല്പം നടക്കൂ (WASD / joystick)', 'മഞ്ഞ അമ്പ് കാണിക്കുന്ന കലവറയിൽ നിന്ന് ഒരു ചേരുവ എടുക്കൂ', 'ചേരുവ ശരിയായ സ്റ്റേഷനിൽ തയ്യാറാക്കൂ; Q സഹായിക്കും', 'മെനു നോക്കി ഒരു പൂർണ്ണ വിഭവം കയ്യിൽ എടുക്കൂ; Q സഹായിക്കും', 'അതേ വിഭവം ആവശ്യപ്പെട്ട കസ്റ്റമർക്ക് വിളമ്പൂ'];
++    this.guide = ['ഹോട്ടലിലൂടെ അല്പം നടക്കൂ (WASD / joystick)', 'മഞ്ഞ അമ്പ് കാണിക്കുന്ന കലവറയിൽ നിന്ന് ഒരു ചേരുവ എടുക്കൂ', 'ചേരുവ ശരിയായ സ്റ്റേഷനിൽ തയ്യാറാക്കൂ; Q സഹായിക്കും', 'മെനു നോക്കി ഒരു പൂർണ്ണ വിഭവം കയ്യിൽ എടുക്കൂ; Q സഹായിക്കും', 'അതേ വിഭവം ആവശ്യപ്പെട്ട കസ്റ്റമർക്ക് വിളമ്പൂ', '🏍️ Hotel close ചെയ്ത് bike എടുത്ത് PALACHARAK KADA-യിലേക്ക് പോകൂ (90m വലത്ത്)', '🏪 കടയിൽ bike നിർത്തി ഇറങ്ങൂ; Stock / കട തുറന്ന് ഒരു pack വാങ്ങൂ', '📦 Hotel pantry-യിലേക്ക് മടങ്ങി വാങ്ങിയ സാധനങ്ങൾ Refill ചെയ്യൂ'];
+   }
+   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (_) {} }
+   event(type) {
+-    const steps = { pickup:1, processed:2, dish:3, served:4 };
++    const steps = { pickup:1, processed:2, dish:3, served:4, shop_visit:5, shop_buy:6, shop_refill:7 };
+     if (steps[type] === this.data.tutorial) { this.data.tutorial++; this.save(); }
+   }
+   served(customer, payout, personal) {
+@@ -57,6 +58,7 @@
+     if (!state.started) return;
+     if (!this.startPosition) this.startPosition = {x:player.x,z:player.z};
+     if (this.data.tutorial === 0 && Math.hypot(player.x-this.startPosition.x,player.z-this.startPosition.z) > 2) { this.data.tutorial = 1; this.save(); }
++    if (Math.hypot(player.x-SHOP.x,player.z-SHOP.z)<4 && (player.y||0)<1) this.event('shop_visit');
+     if (player.held) this.event('pickup');
+     if (player.held?.dishId) this.event('dish');
+     if (this.data.daily.date !== localDay()) { this.data.daily = freshDaily(); this.save(); }
+@@ -82,6 +84,8 @@
+     }
+     if (step === 3) target = this.world.stations.find(s=>s.type==='counter');
+     if (step === 4 && urgent) target = urgent.table;
++    if (step === 5 || step === 6) target = SHOP;
++    if (step === 7) target = this.world.stations.find(s=>s.id==='pantry_bakery');
+     this.arrow.visible = this.marker.visible = !!target;
+     if (target) {
+       const dest = new THREE.Vector3(target.x, (target.y||0)+.25, target.z);
+@@ -95,7 +99,7 @@
+     if(this.accum<.4) return; this.accum=0;
+     const h=String(Math.floor(hour)).padStart(2,'0'), m=String(Math.floor(this.data.minute%60)).padStart(2,'0');
+     this.panel.querySelector('#shift-toggle').textContent = `${daylight>.5?'☀️':'🌙'} ${h}:${m} · ⭐ ഹോട്ടൽ / നേട്ടങ്ങൾ`;
+-    this.panel.querySelector('#shift-tutorial').textContent = step<5 ? `🎓 ${step+1}/5 · ${this.guide[step]}` : '';
++    this.panel.querySelector('#shift-tutorial').textContent = step<8 ? `🎓 ${step+1}/8 · ${this.guide[step]}` : '';
+     const reviews=this.data.reviews; const average=reviews.length ? reviews.reduce((sum,r)=>sum+r.stars,0)/reviews.length : 0;
+     this.panel.querySelector('#shift-rating').textContent = reviews.length ? `⭐ ${average.toFixed(1)} / 5 · ${reviews.length} അഭിപ്രായങ്ങൾ` : 'ആദ്യ അഭിപ്രായത്തിനായി കാത്തിരിക്കുന്നു';
+     const reviewBox=this.panel.querySelector('#shift-reviews'); reviewBox.replaceChildren(...reviews.slice(-3).reverse().map(r=>{const p=document.createElement('p');p.textContent=`${'★'.repeat(r.stars)} ${r.text}`;return p;}));
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,3 +1,4 @@
++import { ShopWaypoint } from './shopWaypoint.js';
+ import { Supplies, SHOP, PRICES, PACK_SIZE } from './supplies.js';
+ import { ShiftLife } from './shiftLife.js';
+ import { expandCity, RideableBike, createBike } from './cityExpansion.js';
+@@ -226,6 +227,7 @@
+ const remoteChefs = new Map(); // peerId -> { id, name, mesh, x, z, rotY, held, lastHeldJson }
+ const mp = new ServerlessMultiplayer();
+ const supplies = new Supplies();
++const shopWaypoint = new ShopWaypoint();
+ const shiftLife = new ShiftLife(scene, world, {sun:dirLight, hemi:hemiLight, kitchen:kitchenWarmLight, dining:diningLoungeLight});
+ 
+ // Click-to-walk ring indicator
+@@ -2347,7 +2349,7 @@
+   }
+   if(action.op==='refill'){
+     if(!nearPantry(actor))return {ok:false,text:'📦 Hotel pantry-യുടെ അടുത്തെത്തൂ'};
+-    const n=supplies.refill();return {ok:true,text:n?`✅ ${n} ingredients refill ചെയ്തു`:'📦 ബാഗ് കാലിയാണ് — കടയിൽ നിന്ന് വാങ്ങൂ'};
++    const n=supplies.refill();return {ok:true,refilled:n,text:n?`✅ ${n} ingredients refill ചെയ്തു`:'📦 ബാഗ് കാലിയാണ് — കടയിൽ നിന്ന് വാങ്ങൂ'};
+   }
+   return {ok:false,text:'Invalid supply action'};
+ }
+@@ -2356,11 +2358,11 @@
+     if(supplyPending.size){supplyToast('⏳ മുമ്പത്തെ request പൂർത്തിയാകട്ടെ');return;}
+     const requestId=`${mp.myId}:${++supplySerial}`;
+     const timer=setTimeout(()=>{supplyPending.delete(requestId);supplyToast('കണക്ഷൻ മറുപടി കിട്ടിയില്ല — stock പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കൂ');},8000);
+-    supplyPending.set(requestId,{callback,timer});
++    supplyPending.set(requestId,{callback,timer,op:action.op});
+     mp.sendPacket({type:'guest_action',action:{kind:'supply',...action,requestId}});return;
+   }
+   const result=executeSupply(action,{...player,riding:chefBike.active},true);
+-  if(result.text)supplyToast(result.text);if(result.ok)callback?.();renderSupplyUI();updateHUD();
++  if(result.text)supplyToast(result.text);if(result.ok) { if(action.op==='buy') shiftLife.event('shop_buy'); if(action.op==='refill' && result.refilled>0) shiftLife.event('shop_refill'); callback?.(); }renderSupplyUI();updateHUD();
+ }
+ function handleSupplyRequest(peerId,action){
+   const rc=remoteChefs.get(peerId);if(!rc||typeof action.requestId!=='string')return;
+@@ -2375,7 +2377,7 @@
+   const pending=supplyPending.get(msg.requestId);if(!pending)return;
+   clearTimeout(pending.timer);supplyPending.delete(msg.requestId);
+   supplies.apply(msg.supplies);state.coins=msg.coins;
+-  if(msg.result.text)supplyToast(msg.result.text);if(msg.result.ok)pending.callback?.();renderSupplyUI();updateHUD();
++  if(msg.result.text)supplyToast(msg.result.text);if(msg.result.ok) { if(pending.op==='buy') shiftLife.event('shop_buy'); if(pending.op==='refill' && msg.result.refilled>0) shiftLife.event('shop_refill'); pending.callback?.(); }renderSupplyUI();updateHUD();
+ };
+ function renderSupplyUI(){
+   const toggle=supplyPanel.querySelector('#hotel-service');toggle.textContent=supplies.open?'🟢 OPEN · Close':'🔴 CLOSED · Open';toggle.disabled=mp.role==='guest';
+@@ -3202,6 +3204,7 @@
+     camera.lookAt(lookX, lookY, lookZ);
+   }
+ 
++  shopWaypoint.update(camera, player, state.started);
+   renderer.render(scene, camera);
+   updateWorldLabels();
+ }
+--- a/src/cityExpansion.js
++++ b/src/cityExpansion.js
+@@ -74,10 +74,12 @@
+       ctx.font='42px sans-serif';ctx.fillText('പലചരക്ക് കട • അരി, മൈദ, പൊറോട്ട',512,175);
+       const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+       const sign=new THREE.Mesh(new THREE.PlaneGeometry(5.2,1.3),new THREE.MeshBasicMaterial({map:texture}));
+-      sign.position.set(90,3.65,22.36);sign.rotation.y=Math.PI; // inward-facing sidewalk side is -Z
+-      sign.material.side=THREE.DoubleSide;
+-      // Front texture should read correctly from the road.
+-      sign.rotation.y=0;group.add(sign);
++      // The road is on -Z: front face must point toward -Z, not the mirrored back face.
++      sign.position.set(90,3.65,22.30);
++      sign.rotation.y=Math.PI;
++      sign.material.side=THREE.FrontSide;
++      const backing=box(group,5.35,1.45,.12,0xd2b97e,90,3.65,22.40);
++      group.add(sign);
+     }
+   }
+   // Hotel material detailing: tiled skirting, door jambs and brushed-metal kitchen trims.
+--- a/src/style.css
++++ b/src/style.css
+@@ -1251,3 +1251,10 @@
+ @media (max-width:860px), (pointer:coarse) { #supply-panel { top:151px; } #grocery-modal { max-height:58dvh; } }
+ @media (orientation:landscape) and (max-height:600px) { #supply-panel { top:49px; left:60%; } .supply-toolbar button { font-size:10px; padding:4px 7px!important; min-height:32px!important; } #grocery-modal { position:fixed; top:35px; width:min(620px,82vw); max-height:65dvh; } }
+ @media (orientation:portrait) and (max-width:860px) { #shift-life { top:198px; } }
++
++/* Always-visible grocery destination; stays inside the viewport even behind the camera. */
++#shop-waypoint { position:fixed; z-index:24; display:flex; align-items:center; gap:5px; padding:5px 8px; border:1px solid #e5ca79b0; border-radius:9px; color:#ffedb7; background:#132e2acc; font:700 10px/1.4 system-ui,sans-serif; white-space:nowrap; pointer-events:none; transform:translate(-50%,-50%); box-shadow:0 2px 10px #0004; }
++#shop-waypoint[hidden] { display:none; }
++#shop-waypoint.nearby { border-color:#7ce9a0; color:#b9ffd0; }
++.shop-direction { display:inline-block; font-size:13px; }
++@media (max-height:450px) { #shop-waypoint { font-size:9px; padding:4px 6px; } }
+--- /dev/null
++++ b/src/shopWaypoint.js
+@@ -0,0 +1,42 @@
++import * as THREE from 'three';
++import { SHOP } from './supplies.js';
++
++// Permanent, screen-clamped shop indicator, independent of tutorial completion.
++export class ShopWaypoint {
++  constructor() {
++    this.element=document.createElement('div');this.element.id='shop-waypoint';
++    this.element.setAttribute('aria-label','PALACHARAK KADA direction and distance');
++    this.arrow=document.createElement('span');this.arrow.className='shop-direction';
++    this.label=document.createElement('span');this.element.append(this.arrow,this.label);
++    document.body.appendChild(this.element);
++    this.position=new THREE.Vector3(SHOP.x,3.7,22.3);
++    this.projected=new THREE.Vector3();this.local=new THREE.Vector3();
++  }
++  update(camera,player,started) {
++    this.element.hidden=!started;if(!started)return;
++    camera.updateMatrixWorld();
++    this.projected.copy(this.position).project(camera);
++    this.local.copy(this.position).applyMatrix4(camera.matrixWorldInverse);
++    const behind=this.local.z>0;
++    let x=this.projected.x, y=-this.projected.y;
++    if(behind){x=-x;y=-y;}
++    if(!Number.isFinite(x)||!Number.isFinite(y)){x=0;y=-1;}
++    const w=window.innerWidth,h=window.innerHeight;
++    const halfWidth=Math.min(90,w*.23),top=115,bottom=Math.max(top,h-150);
++    let px=w/2+x*w/2,py=h/2+y*h/2;
++    const outside=behind||px<halfWidth||px>w-halfWidth||py<top||py>bottom;
++    if(outside){
++      if(Math.abs(x)+Math.abs(y)<.001)y=-1;
++      const dx=x*w/2,dy=y*h/2;
++      const scale=Math.min((w/2-halfWidth)/Math.max(Math.abs(dx),.001),(h/2-35)/Math.max(Math.abs(dy),.001));
++      px=w/2+dx*scale;py=h/2+dy*scale;
++    }
++    px=THREE.MathUtils.clamp(px,halfWidth,w-halfWidth);py=THREE.MathUtils.clamp(py,top,bottom);
++    const distance=Math.round(Math.hypot(player.x-SHOP.x,player.z-SHOP.z));
++    this.label.textContent=`PALACHARAK KADA · ${distance}m`;
++    this.arrow.textContent=distance<4?'🏪':outside?'➤':'◆';
++    this.arrow.style.transform=outside&&distance>=4?`rotate(${Math.atan2(y,x)}rad)`:'none';
++    this.element.style.left=`${px}px`;this.element.style.top=`${py}px`;
++    this.element.classList.toggle('nearby',distance<4);
++  }
++}
+--- /dev/null
++++ b/tests/shop-waypoint.mjs
+@@ -0,0 +1,16 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import {ShopWaypoint} from '../src/shopWaypoint.js';
++const make=()=>({style:{},classList:{toggle(){}},setAttribute(){},append(){}});
++globalThis.document={createElement:make,body:{appendChild(){}}};
++globalThis.window={innerWidth:800,innerHeight:360};
++const marker=new ShopWaypoint();const camera=new THREE.PerspectiveCamera(68,800/360,.1,1000);camera.position.set(0,1.6,0);
++for(const target of [new THREE.Vector3(90,3,21),new THREE.Vector3(-90,1,-21),new THREE.Vector3(0,1,-100)]){
++ camera.lookAt(target);marker.update(camera,{x:0,z:0},true);
++ const x=parseFloat(marker.element.style.left),y=parseFloat(marker.element.style.top);
++ assert.ok(Number.isFinite(x)&&x>=90&&x<=710);assert.ok(y>=115&&y<=210);
++ assert.match(marker.label.textContent,/PALACHARAK KADA/);
++}
++marker.update(camera,{x:90,z:21},true);assert.match(marker.label.textContent,/0m/);
++marker.update(camera,{x:0,z:0},false);assert.equal(marker.element.hidden,true);
++console.log('PASS: shop marker visible, finite/clamped in front and behind camera, distance, hidden before start.');
+--- a/tests/shift-life.mjs
++++ b/tests/shift-life.mjs
+@@ -16,7 +16,10 @@
+ for(let i=0;i<6;i++)life.served(c,50,false);
+ assert.ok(life.data.daily.served>=5 && life.data.daily.earned>=200 && life.data.daily.perfect>=3);
+ assert.equal(starsFor(.1),2);
+-life.save();const reloaded=new ShiftLife(scene,{stations:[]},lights);assert.equal(reloaded.data.tutorial,5);
++life.event('shop_visit');assert.equal(life.data.tutorial,6);
++life.event('shop_buy');assert.equal(life.data.tutorial,7);
++life.event('shop_refill');assert.equal(life.data.tutorial,8);
++life.save();const reloaded=new ShiftLife(scene,{stations:[]},lights);assert.equal(reloaded.data.tutorial,8);
+ const minute=life.data.minute;life.update(1,p,state,[],'guest',{});assert.equal(life.data.minute,minute);
+ life.data.daily.date='2000-1-1';life.update(1,p,state,[],'host',{});assert.equal(life.data.daily.served,0);
+-console.log('PASS: five tutorial steps, ratings, daily goals, persistence, date rollover, guest clock authority.');
++console.log('PASS: eight tutorial steps including shop visit, purchase and refill, ratings, daily goals, persistence, date rollover, guest clock authority.');

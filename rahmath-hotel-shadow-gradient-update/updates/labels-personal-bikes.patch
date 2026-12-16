@@ -1,0 +1,177 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -229,6 +229,7 @@
+ scene.add(player2.mesh);
+ 
+ // Remote Peer-to-Peer Connected Chefs (WebRTC & Multi-Tab BroadcastChannel)
++const localSecondBike=new RideableBike(scene);localSecondBike.mesh.position.x=5.5;localSecondBike.mesh.visible=false;
+ const remoteChefs = new Map(); // peerId -> { id, name, mesh, x, z, rotY, held, lastHeldJson }
+ const mp = new ServerlessMultiplayer();
+ const supplies = new Supplies();
+@@ -1097,7 +1098,7 @@
+ // ============================================================================
+ function triggerBonkAttack(attacker = player) {
+   if(attacker===player && state.started) controlCoach.record('bonk');
+-  if (attacker === player && chefBike.active) return;
++  if ((attacker === player && chefBike.active) || (attacker===player2 && localSecondBike.active)) return;
+   if (!state.started) return;
+   attacker.swingTimer = 0.36;
+   sound.playSwing();
+@@ -1292,6 +1293,7 @@
+   }
+ 
+   if (!state.started) return;
++  if(player2.enabled && e.code==='KeyN' && !e.repeat){const temp={cameraMode:1};localSecondBike.toggle(player2,temp,text=>spawnFloatingText(player2.x,2,player2.z,text,'#a5e4ff'));return;}
+   if (e.code === 'KeyB' && !e.repeat) { toggleChefBike(); return; }
+   if (chefBike.active && ['KeyE', 'Space', 'KeyF', 'KeyQ'].includes(e.code)) return;
+ 
+@@ -1524,7 +1526,7 @@
+ function handleNearestInteract(actor = player) {
+   if(actor===player && state.started) controlCoach.record('use');
+   if (actor === player && supplyPending.size) return;
+-  if (actor === player && chefBike.active) return;
++  if ((actor === player && chefBike.active) || (actor===player2 && localSecondBike.active)) return;
+   if (actor === player && activePantryStation) {
+     closePantryPopup();
+     return;
+@@ -1772,7 +1774,7 @@
+ function projectToScreen(x, y, z) {
+   const v = new THREE.Vector3(x, y, z);
+   v.project(camera);
+-  if (v.z > 1) return null;
++  if (v.z > 1 || v.z < -1 || Math.abs(v.x)>1.1 || Math.abs(v.y)>1.1) return null;
+   return {
+     sx: (v.x * 0.5 + 0.5) * window.innerWidth,
+     sy: (-v.y * 0.5 + 0.5) * window.innerHeight
+@@ -1793,6 +1795,8 @@
+ }
+ 
+ function updateWorldLabels() {
++  const insideHotel=state.started && Math.abs(player.x)<11.5 && player.z>-8 && player.z<8.6;
++  for(const el of [...stationTags.values(),...customerTags.values()])if(!insideHotel)el.style.display='none';
+   // Station tags (always show icon + progress bar when cooking or item placed)
+   for (const st of world.stations) {
+     let tag = stationTags.get(st.id);
+@@ -1803,6 +1807,7 @@
+       stationTags.set(st.id, tag);
+     }
+ 
++    if(!insideHotel || Math.hypot(player.x-st.x,player.z-st.z)>9 || (player.y||0)>2){tag.style.display='none';continue;}
+     const pt = projectToScreen(st.x, 1.75, st.z);
+     if (!pt) {
+       tag.style.display = 'none';
+@@ -1847,7 +1852,7 @@
+       customerTags.set(c.id, bubble);
+     }
+ 
+-    if (c.phase !== 'waiting' && c.phase !== 'eating') {
++    if (!insideHotel || Math.hypot(player.x-c.mesh.position.x,player.z-c.mesh.position.z)>10 || Math.abs((player.y||0)-(c.mesh.position.y||0))>2 || (c.phase !== 'waiting' && c.phase !== 'eating')) {
+       bubble.style.display = 'none';
+       continue;
+     }
+@@ -2087,6 +2092,7 @@
+ mp.onStatusChange = (statusText, count) => {
+   const stEl = document.getElementById('mp-status-text');
+   if (stEl) stEl.textContent = statusText;
++  if(!chefBike.everMounted){const ids=[...new Set([mp.myId,...remoteChefs.keys()])].sort();const slot=Math.max(0,ids.indexOf(mp.myId));chefBike.mesh.position.x=4+slot*1.5;}
+   const cntEl = document.getElementById('hud-mp-count');
+   if (cntEl) cntEl.textContent = `${count}P`;
+ };
+@@ -2118,8 +2124,14 @@
+     sound.playBell();
+     mp.notifyStatus(mp.role === 'host' ? `Hosting ${mp.roomCode || 'Room'}` : `Connected to ${mp.roomCode || 'Host'}`);
+   }
+-  if (data.riding && !rc.bikeMesh) { rc.bikeMesh = createBike(); scene.add(rc.bikeMesh); }
+-  if (rc.bikeMesh) { rc.bikeMesh.visible = !!data.riding; rc.bikeMesh.position.set(data.x || 0, 0, data.z || 0); rc.bikeMesh.rotation.y = data.rotY || 0; }
++  if (!rc.bikeMesh) { rc.bikeMesh = createBike(); scene.add(rc.bikeMesh); }
++  const parked=data.bike;
++  rc.bikeMesh.visible=true;
++  if(parked && Number.isFinite(parked.x) && Number.isFinite(parked.z)){
++    rc.bikeMesh.position.set(THREE.MathUtils.clamp(parked.x,-220,220),0,THREE.MathUtils.clamp(parked.z,9.2,21.4));
++    rc.bikeMesh.rotation.y=Number.isFinite(parked.heading)?parked.heading:0;
++    if(rc.bikeMesh.userData.handlebar)rc.bikeMesh.userData.handlebar.rotation.y=THREE.MathUtils.clamp(parked.steer||0,-.5,.5);
++  }else if(data.riding){rc.bikeMesh.position.set(data.x||0,0,data.z||10);rc.bikeMesh.rotation.y=data.rotY||0;}
+   rc.riding = !!data.riding;
+   rc.name = data.name || rc.name;
+   rc.targetX = data.x;
+@@ -2457,6 +2469,8 @@
+ document.getElementById('btn-mp-local2p').onclick = (e) => {
+   player2.enabled = !player2.enabled;
+   player2.mesh.visible = player2.enabled;
++  localSecondBike.mesh.visible=player2.enabled;
++  if(!player2.enabled){localSecondBike.active=false;localSecondBike.speed=0;}
+   mp.toggleLocalKeyboardCoop(player2.enabled);
+   e.currentTarget.textContent = player2.enabled
+     ? '✅ 2-Player Keyboard Active (Click to Disable)'
+@@ -2882,14 +2896,15 @@
+       if (keys['ArrowLeft']) m2x -= 1;
+       if (keys['ArrowRight']) m2x += 1;
+       let p2Bob = 0;
+-      if (m2x !== 0 || m2z !== 0) {
++      if(localSecondBike.active){localSecondBike.update(dt,-m2z,m2x,player2,world.vehicles);}
++      else if (m2x !== 0 || m2z !== 0) {
+         const l2 = Math.hypot(m2x, m2z);
+         player2.x += (m2x / l2) * baseSpeed * dt;
+         player2.z += (m2z / l2) * baseSpeed * dt;
+         player2.rotY = Math.atan2(m2x, m2z);
+         p2Bob = Math.abs(Math.sin(now * 0.015 + 1.2)) * 0.07;
+       }
+-      resolveActorFloorAndBounds(player2, prevP2X, prevP2Z);
++      if(!localSecondBike.active)resolveActorFloorAndBounds(player2, prevP2X, prevP2Z);
+       player2.mesh.position.set(player2.x, (player2.y || 0) + p2Bob, player2.z);
+       player2.mesh.rotation.y = player2.rotY;
+ 
+@@ -2939,6 +2954,7 @@
+         netPoseAccum = 0;
+         mp.sendPacket({
+           type: 'chef_pose',
++          bike:{x:+chefBike.mesh.position.x.toFixed(2),z:+chefBike.mesh.position.z.toFixed(2),heading:chefBike.heading,steer:chefBike.mesh.userData.handlebar?.rotation.y||0},
+           riding: chefBike.active,
+           name: mp.myName,
+           color: mp.myColor,
+--- a/src/cityExpansion.js
++++ b/src/cityExpansion.js
+@@ -29,7 +29,25 @@
+     const fork = box(bike, .045, .69, .045, 0xb8bdc2, x, .73, .66, .8);
+     fork.rotation.x = -.15;
+   }
+-  box(bike, .9, .055, .07, 0x33383c, 0, 1.3, .59, .7);
++  const cockpit=new THREE.Group();cockpit.position.set(0,1.29,.58);bike.add(cockpit);bike.userData.handlebar=cockpit;
++  function tube(points,radius,mat){const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,20,radius,8,false),mat);mesh.castShadow=true;cockpit.add(mesh);return mesh;}
++  const chrome=getMat(0xbac5cc,.22,.9),rubber=getMat(0x202426,.92,.02);
++  tube([[-.46,.035,-.04],[-.29,.015,.015],[-.17,-.04,.07],[.17,-.04,.07],[.29,.015,.015],[.46,.035,-.04]],.025,chrome);
++  for(const side of [-1,1]){
++    const grip=new THREE.Mesh(new THREE.CylinderGeometry(.039,.039,.19,16),rubber);grip.rotation.z=Math.PI/2;grip.position.set(side*.4,.035,-.04);cockpit.add(grip);
++    for(let i=0;i<7;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(.04,.003,5,16),chrome);ring.rotation.y=Math.PI/2;ring.position.set(side*(.32+i*.025),.035,-.04);cockpit.add(ring);}
++    tube([[side*.27,.025,.025],[side*.34,.01,.065],[side*.48,.02,.055]],.009,chrome);
++    tube([[side*.24,.02,.03],[side*.27,.19,.08],[side*.35,.32,.12]],.011,chrome);
++    const mirror=new THREE.Mesh(new THREE.SphereGeometry(1,20,12),getMat(0xaabfca,.13,.88));mirror.scale.set(.11,.065,.018);mirror.position.set(side*.35,.32,.12);mirror.rotation.y=side*.2;cockpit.add(mirror);
++    box(cockpit,.07,.065,.08,0x171c20,side*.265,.04,-.025);
++    box(cockpit,.026,.016,.03,side<0?0xe49b34:0xd44739,side*.265,.078,-.035);
++    tube([[side*.25,0,.04],[side*.17,-.2,.17],[side*.1,-.47,.12]],.006,rubber);
++  }
++  const gauge=new THREE.Mesh(new THREE.CylinderGeometry(.105,.105,.035,28),getMat(0x1b252b,.35,.5));gauge.position.set(0,.015,.13);cockpit.add(gauge);
++  const face=new THREE.Mesh(new THREE.CircleGeometry(.09,28),getMat(0xe1e6dd,.6));face.rotation.x=-Math.PI/2;face.position.set(0,.034,.13);cockpit.add(face);
++  for(let i=0;i<11;i++){const a=(-.8+i*.16)*Math.PI;const tick=box(cockpit,.008,.004,.018,0x20282e,Math.sin(a)*.072,.038,.13+Math.cos(a)*.072);tick.rotation.y=a;}
++  const needle=box(cockpit,.008,.008,.072,0xd73327,0,.044,.13);bike.userData.speedNeedle=needle;
++
+   const lamp = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8), getMat(0xffe3a5, .2, .3, 0x8b6b30));
+   lamp.scale.z = .5; lamp.position.set(0, 1.1, .77); bike.add(lamp);
+   box(bike, .22, .08, .055, 0xe44432, 0, 1, -.81);
+@@ -112,6 +130,7 @@
+       toast('🏍️ ബൈക്ക് ഹോട്ടലിന് മുന്നിൽ — അടുത്തേക്ക് നടക്കൂ'); return;
+     }
+     if (player.held) { toast('🍽️ ആദ്യം കയ്യിലെ ഭക്ഷണം കൗണ്ടറിൽ വെക്കൂ'); return; }
++    this.everMounted=true;
+     this.active = true; this.lastCamera = state.cameraMode; state.cameraMode = 3;
+     player.targetPos = null; toast('🏍️ W മുന്നോട്ട് · S ബ്രേക്ക്/റിവേഴ്‌സ് · A/D തിരിക്കുക · B ഇറങ്ങുക');
+   }
+@@ -129,6 +148,8 @@
+         this.mesh.position.set(oldX, 0, oldZ < 15.3 ? 10 : 20.6); this.speed = 0; break;
+       }
+     }
++    if(this.mesh.userData.handlebar)this.mesh.userData.handlebar.rotation.y=THREE.MathUtils.damp(this.mesh.userData.handlebar.rotation.y,-steer*.38,10,dt);
++    if(this.mesh.userData.speedNeedle)this.mesh.userData.speedNeedle.rotation.y=-2.2+Math.abs(this.speed)/17*4.4;
+     this.mesh.rotation.y = this.heading;
+     this.mesh.rotation.z = -steer * Math.min(Math.abs(this.speed) / 17, 1) * .12;
+     for (const wheel of this.mesh.userData.wheels) wheel.rotation.x += this.speed * dt / .32;

@@ -1,0 +1,436 @@
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,3 +1,5 @@
++import { expandCity, RideableBike, createBike } from './cityExpansion.js';
++import { detailFirstPersonHands } from './models.js';
+ import * as THREE from 'three';
+ import {
+   INGREDIENTS,
+@@ -133,6 +135,8 @@
+ 
+ // Build 3D Hotel World
+ const world = buildHotelWorld(scene);
++expandCity(world);
++const chefBike = new RideableBike(scene);
+ applyHotelTierVisuals(world, state.hotelLevel, state.toolLevels.decorAmbiance, state.toolLevels);
+ 
+ // ============================================================================
+@@ -188,6 +192,9 @@
+ const fpvCarryAnchor = new THREE.Group();
+ fpvCarryAnchor.position.set(0, -0.22, -0.62);
+ fpvHandsGroup.add(fpvHandL, fpvHandR, fpvPan, fpvCarryAnchor);
++detailFirstPersonHands(fpvHandL, fpvHandR, fpvHandsGroup);
++const fpSteelRim = new THREE.Mesh(new THREE.TorusGeometry(.155, .009, 6, 20), fpHead.material);
++fpSteelRim.rotation.x = Math.PI / 2; fpSteelRim.position.y = .027; fpHead.add(fpSteelRim);
+ fpvHandsGroup.visible = true; // Active immediately on start!
+ camera.add(fpvHandsGroup);
+ scene.add(camera);
+@@ -765,6 +772,7 @@
+ // ============================================================================
+ // Smart Prep [Q] helps players quickly prepare complex 20-dish recipes step-by-step without tedium!
+ function triggerSmartPrep() {
++  if (chefBike.active) return;
+   const waitingCusts = customers.filter((c) => c.phase === 'waiting');
+   if (waitingCusts.length === 0) {
+     spawnFloatingText(player.x, 2.0, player.z, 'Waiting for next guest!', '#38bdf8');
+@@ -1052,6 +1060,7 @@
+ // FUNNY CHATTUKAM / FRYING PAN BONK MECHANIC (Beat Friends & Hit Customers!)
+ // ============================================================================
+ function triggerBonkAttack(attacker = player) {
++  if (attacker === player && chefBike.active) return;
+   if (!state.started) return;
+   attacker.swingTimer = 0.36;
+   sound.playSwing();
+@@ -1206,6 +1215,16 @@
+ // First-Person Drag-to-Look state on main 3D canvas
+ const fpvLook = { dragging: false, pointerId: null, lastX: 0, lastY: 0, moved: false };
+ 
++const bikeButton = document.createElement('button');
++bikeButton.id = 'btn-chef-bike'; bikeButton.type = 'button'; bikeButton.textContent = '🏍️ Bike [B]';
++bikeButton.hidden = true; bikeButton.setAttribute('aria-label', 'ബൈക്കിൽ കയറുക / ഇറങ്ങുക');
++document.body.appendChild(bikeButton);
++function toggleChefBike() {
++  if (!state.started) return;
++  chefBike.toggle(player, state, text => spawnFloatingText(player.x, 2.2, player.z, text, '#fde68a'));
++  setCameraMode(state.cameraMode);
++}
++bikeButton.addEventListener('click', toggleChefBike);
+ const keys = {};
+ window.addEventListener('keydown', (e) => {
+   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+@@ -1230,6 +1249,8 @@
+   }
+ 
+   if (!state.started) return;
++  if (e.code === 'KeyB' && !e.repeat) { toggleChefBike(); return; }
++  if (chefBike.active && ['KeyE', 'Space', 'KeyF', 'KeyQ', 'KeyV', 'KeyC'].includes(e.code)) return;
+ 
+   if (e.code === 'KeyE' || e.code === 'Space') {
+     e.preventDefault();
+@@ -1331,7 +1352,7 @@
+   const hitPoint = new THREE.Vector3();
+   if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
+ 
+-  const hx = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.x, -10.0, 10.0) : THREE.MathUtils.clamp(hitPoint.x, -34.0, 34.0);
++  const hx = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.x, -10.0, 10.0) : THREE.MathUtils.clamp(hitPoint.x, -100.0, 100.0);
+   const hz = activePlaneY > 1.0 ? THREE.MathUtils.clamp(hitPoint.z, 0.9, 7.6) : THREE.MathUtils.clamp(hitPoint.z, -7.2, 21.8);
+ 
+   // Check if user clicked on/near a Kitchen Station (Ground floor only)
+@@ -1457,6 +1478,7 @@
+ }
+ 
+ function handleNearestInteract(actor = player) {
++  if (actor === player && chefBike.active) return;
+   if (actor === player && activePantryStation) {
+     closePantryPopup();
+     return;
+@@ -2049,6 +2071,8 @@
+     sound.playBell();
+     mp.notifyStatus(mp.role === 'host' ? `Hosting ${mp.roomCode || 'Room'}` : `Connected to ${mp.roomCode || 'Host'}`);
+   }
++  if (data.riding && !rc.bikeMesh) { rc.bikeMesh = createBike(); scene.add(rc.bikeMesh); }
++  if (rc.bikeMesh) { rc.bikeMesh.visible = !!data.riding; rc.bikeMesh.position.set(data.x || 0, 0, data.z || 0); rc.bikeMesh.rotation.y = data.rotY || 0; }
+   rc.name = data.name || rc.name;
+   rc.targetX = data.x;
+   rc.targetY = typeof data.y === 'number' ? data.y : 0;
+@@ -2067,6 +2091,7 @@
+   const rc = remoteChefs.get(peerId);
+   if (rc) {
+     scene.remove(rc.mesh);
++    if (rc.bikeMesh) scene.remove(rc.bikeMesh);
+     remoteChefs.delete(peerId);
+   }
+ };
+@@ -2530,7 +2555,7 @@
+       }
+     } else {
+       // Outside flanking the hotel walls
+-      actor.x = THREE.MathUtils.clamp(actor.x, -35.0, 35.0);
++      actor.x = THREE.MathUtils.clamp(actor.x, -100.0, 100.0);
+       actor.z = THREE.MathUtils.clamp(actor.z, -8.0, 22.0);
+       if (Math.abs(actor.x) < 11.45 && actor.z < 8.5) {
+         actor.x = prevX < 0 ? -11.45 : 11.45;
+@@ -2538,7 +2563,7 @@
+     }
+   } else {
+     // OUTSIDE IN KOZHIKODE CITY STREET! (Sidewalks, Main Road, Zebra Crossing & Shops up to z = 22.0!)
+-    actor.x = THREE.MathUtils.clamp(actor.x, -35.0, 35.0);
++    actor.x = THREE.MathUtils.clamp(actor.x, -100.0, 100.0);
+     actor.z = THREE.MathUtils.clamp(actor.z, 7.6, 22.0); // Far shopfront wall at z = 22.2
+   }
+ }
+@@ -2581,7 +2606,9 @@
+     const curSpeed = (player.dashTimer > 0 ? baseSpeed * 1.95 : baseSpeed) * dizzyMult;
+ 
+     let stepBob = 0;
+-    if (Math.hypot(mx, mz) > 0.06) {
++    if (chefBike.active) {
++      chefBike.update(dt, -mz, mx, player, world.vehicles);
++    } else if (Math.hypot(mx, mz) > 0.06) {
+       player.targetPos = null;
+       const len = Math.min(1, Math.hypot(mx, mz));
+       const nmx = mx / (Math.hypot(mx, mz) || 1);
+@@ -2622,6 +2649,9 @@
+       resolveActorFloorAndBounds(player, prevP1X, prevP1Z);
+     }
+ 
++    bikeButton.textContent = chefBike.active ? `🛑 ${Math.round(Math.abs(chefBike.speed) * 3.6)} km/h · ഇറങ്ങുക` : '🏍️ Bike [B]';
++    bikeButton.hidden = !chefBike.active && (player.z < 8 || Math.hypot(player.x - chefBike.mesh.position.x, player.z - chefBike.mesh.position.z) > 5);
++    if (chefBike.active) { player.mesh.visible = true; fpvHandsGroup.visible = false; }
+     player.mesh.position.set(player.x, (player.y || 0) + stepBob, player.z);
+     player.mesh.rotation.y = player.rotY;
+ 
+@@ -2727,6 +2757,7 @@
+         netPoseAccum = 0;
+         mp.sendPacket({
+           type: 'chef_pose',
++          riding: chefBike.active,
+           name: mp.myName,
+           color: mp.myColor,
+           x: +player.x.toFixed(2),
+@@ -2762,7 +2793,9 @@
+     });
+ 
+     const promptTitle = document.getElementById('prompt-title');
+-    if (nearest?.kind === 'station') {
++    if (chefBike.active) {
++      promptTitle.textContent = '🏍️ W/S മുന്നോട്ട് / ബ്രേക്ക് · A/D തിരിക്കുക · നിർത്തിയ ശേഷം B ഇറങ്ങുക';
++    } else if (nearest?.kind === 'station') {
+       const st = nearest.ref;
+       promptTitle.textContent = `${st.icon} ${st.title} — Left-Click or Press [E / Space]`;
+     } else if (nearest?.kind === 'table') {
+@@ -2780,7 +2813,7 @@
+     }
+ 
+     // Friendly Vehicle Bump when Chef walks onto the busy Kozhikode Main Road (no damage — just a funny auto/KSRTC horn bump!)
+-    if (player.z > 11.4 && player.z < 19.2 && (player.y || 0) < 0.5 && player.dizzyTimer <= 0) {
++    if (!chefBike.active && player.z > 11.4 && player.z < 19.2 && (player.y || 0) < 0.5 && player.dizzyTimer <= 0) {
+       for (const v of world.vehicles) {
+         const halfLen = v.kind === 'bus' ? 2.4 : 1.5;
+         if (Math.abs(player.x - v.mesh.position.x) < halfLen && Math.abs(player.z - v.laneZ) < 1.15) {
+@@ -3006,9 +3039,12 @@
+     let lookY = 0.4 + py * 0.85;
+     let lookZ = player.z * (isPortrait ? 0.5 : 0.25) + 0.3;
+ 
++    if (player.z > 8.2) {
++      camTargetX = player.x; camTargetZ = player.z + 9; lookX = player.x; lookZ = player.z;
++    }
+     if (state.cameraMode === 1) {
+       // Close Action Follow Chef
+-      camTargetX = player.x * 0.88;
++      camTargetX = player.x;
+       camTargetY = 9.0 + py + portraitZoomOut * 0.45;
+       camTargetZ = player.z + 8.6 + portraitZoomOut * 0.45;
+       lookX = player.x;
+--- a/src/models.js
++++ b/src/models.js
+@@ -19,7 +19,53 @@
+   return matCache.get(key);
+ }
+ 
+-// Creates a charming stylized 3D Chef or Sous-Bot character
++
++// Low-poly anatomical details shared by chef and customer without external assets.
++function addHumanDetails(group, skin, clothing, headY, chef = false) {
++  const mesh = (geometry, color, x, y, z) => {
++    const m = new THREE.Mesh(geometry, getMat(color, .78, 0));
++    m.position.set(x, y, z); m.castShadow = true; group.add(m); return m;
++  };
++  const neck = mesh(new THREE.CylinderGeometry(.095, .12, .16, 10), skin, 0, headY - .25, 0);
++  for (const side of [-1, 1]) {
++    mesh(new THREE.SphereGeometry(.065, 8, 6), skin, side * .255, headY, 0);
++    const leg = mesh(new THREE.CapsuleGeometry(.085, .19, 4, 8), 0x252b30, side * .14, .21, -.035);
++    const shoe = mesh(new THREE.BoxGeometry(.18, .1, .3), 0x17191c, side * .14, .07, .03);
++    if (!chef) {
++      mesh(new THREE.CapsuleGeometry(.075, .25, 4, 8), clothing, side * .32, .65, 0);
++      mesh(new THREE.SphereGeometry(.075, 8, 6), skin, side * .32, .43, .02);
++    }
++  }
++  const nose = mesh(new THREE.SphereGeometry(.055, 8, 8), skin, 0, headY - .025, .255);
++  nose.scale.set(.7, 1.1, 1.3);
++  const mouth = mesh(new THREE.BoxGeometry(.09, .014, .015), 0x714d40, 0, headY - .12, .243);
++  if (chef) {
++    mesh(new THREE.BoxGeometry(.42, .44, .03), 0xe0d9ca, 0, .52, .355);
++    mesh(new THREE.BoxGeometry(.19, .1, .025), 0xcac6b9, .08, .62, .38);
++    for (const side of [-1, 1]) {
++      const arm = mesh(new THREE.CapsuleGeometry(.1, .2, 4, 8), clothing, side * .31, .8, .08);
++      arm.rotation.x = -.4;
++    }
++  }
++}
++
++export function detailFirstPersonHands(left, right, parent) {
++  for (const hand of [left, right]) {
++    hand.material = getMat(0xc48b67, .83, 0);
++    hand.scale.set(.86, .65, 1.2);
++    for (let i = 0; i < 4; i++) {
++      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(.013, .065, 3, 6), hand.material);
++      finger.rotation.x = Math.PI / 2;
++      finger.position.set((i - 1.5) * .032, -.005, -.075); hand.add(finger);
++    }
++    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(.02, .04, 3, 6), hand.material);
++    thumb.position.set(.07, 0, -.01); thumb.rotation.z = -.7; hand.add(thumb);
++    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.065, .08, .27, 10), getMat(0xe8e3d9, .95, 0));
++    sleeve.rotation.x = Math.PI / 2; sleeve.position.copy(hand.position); sleeve.position.z += .19; sleeve.position.y -= .035; parent.add(sleeve);
++  }
++}
++
++// Detailed procedural chef, retaining gameplay anchors.
+ export function createChefModel({ isBot = false, primaryColor = 0xffffff, accentColor = 0xe63946 } = {}) {
+   const group = new THREE.Group();
+ 
+@@ -125,9 +171,11 @@
+   panHandle.position.z = 0.2;
+   const panHead = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.06, 16), getMat(0x1f2421, 0.35, 0.75));
+   panHead.position.set(0, 0, 0.48);
+-  const panRim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.065, 14), getMat(0xd90429, 0.4, 0.3));
++  const panRim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.065, 14), getMat(0x59636a, 0.32, 0.8));
+   panRim.position.set(0, 0.005, 0.48);
+-  panGroup.add(panHandle, panHead, panRim);
++  const steelRim = new THREE.Mesh(new THREE.TorusGeometry(.205, .014, 6, 20), getMat(0xb9c0c2, .25, .85));
++  steelRim.rotation.x = Math.PI / 2; steelRim.position.set(0, .04, .48);
++  panGroup.add(panHandle, panHead, panRim, steelRim);
+   panGroup.visible = false;
+   group.add(panGroup);
+ 
+@@ -146,6 +194,7 @@
+   dizzyGroup.visible = false;
+   group.add(dizzyGroup);
+ 
++  if (!isBot) addHumanDetails(group, headColor, primaryColor, 1.24, true);
+   group.userData = { handL, handR, carryAnchor, body, head, panGroup, dizzyGroup };
+   return group;
+ }
+@@ -178,7 +227,8 @@
+   body.castShadow = true;
+   group.add(body);
+ 
+-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 14), getMat(skinColor, 0.5));
++  addHumanDetails(group, skinColor, outfitColor, 1.16);
++  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 14), getMat(skinColor, 0.8, 0));
+   head.position.y = 1.16;
+   head.castShadow = true;
+   group.add(head);
+--- a/src/style.css
++++ b/src/style.css
+@@ -1205,3 +1205,16 @@
+ #mp-roster { list-style: none; margin: 0; padding: 0; max-height: 100px; overflow-y: auto; }
+ #mp-roster li { font-size: .8rem; padding: 4px 0; overflow-wrap: anywhere; }
+ button:disabled { opacity: .5; cursor: wait; }
++
++/* City stage: keyboard and thumb-accessible bike mount / dismount. */
++#btn-chef-bike {
++  position: fixed; right: max(16px, env(safe-area-inset-right)); top: 160px;
++  z-index: 28; min-height: 44px; max-width: 230px; padding: 10px 14px;
++  border-radius: 14px; border: 1px solid #f4d296; background: #172a2eef;
++  color: #ffedc9; font: 700 13px/1.5 system-ui, sans-serif; cursor: pointer;
++  box-shadow: 0 4px 18px #0005; touch-action: manipulation;
++}
++#btn-chef-bike[hidden] { display: none; }
++@media (orientation: landscape) and (max-height: 600px) {
++  #btn-chef-bike { top: 53px; right: max(12px, env(safe-area-inset-right)); font-size: 11px; padding: 7px 10px; }
++}
+--- /dev/null
++++ b/src/cityExpansion.js
+@@ -0,0 +1,114 @@
++import * as THREE from 'three';
++import { getMat } from './models.js';
++
++function box(parent, w, h, d, color, x, y, z, metal = 0) {
++  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), getMat(color, .65, metal));
++  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true;
++  parent.add(mesh); return mesh;
++}
++export function createBike() {
++  const bike = new THREE.Group();
++  bike.userData.wheels = [];
++  for (const z of [-.69, .69]) {
++    const wheel = new THREE.Group();
++    const tyre = new THREE.Mesh(new THREE.TorusGeometry(.32, .082, 8, 20), getMat(0x17191b, .9));
++    tyre.rotation.y = Math.PI / 2; wheel.add(tyre);
++    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.13, .13, .2, 12), getMat(0xb4bec5, .3, .8));
++    hub.rotation.z = Math.PI / 2; wheel.add(hub);
++    for (let i = 0; i < 6; i++) {
++      const spoke = box(wheel, .035, .52, .025, 0xa4adb5, 0, 0, 0, .7);
++      spoke.rotation.x = i * Math.PI / 3;
++    }
++    wheel.position.set(0, .4, z); bike.add(wheel); bike.userData.wheels.push(wheel);
++  }
++  box(bike, .3, .16, 1.15, 0x242a30, 0, .62, 0, .7);
++  box(bike, .46, .3, .55, 0x9f2928, 0, .94, .14, .45);
++  box(bike, .4, .12, .67, 0x241f1c, 0, 1.06, -.4);
++  box(bike, .32, .36, .36, 0x828c91, 0, .7, -.05, .8);
++  for (const x of [-.13, .13]) {
++    const fork = box(bike, .045, .69, .045, 0xb8bdc2, x, .73, .66, .8);
++    fork.rotation.x = -.15;
++  }
++  box(bike, .9, .055, .07, 0x33383c, 0, 1.3, .59, .7);
++  const lamp = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8), getMat(0xffe3a5, .2, .3, 0x8b6b30));
++  lamp.scale.z = .5; lamp.position.set(0, 1.1, .77); bike.add(lamp);
++  box(bike, .22, .08, .055, 0xe44432, 0, 1, -.81);
++  box(bike, .07, .07, .75, 0xc2c4c7, .25, .5, -.38, .8);
++  return bike;
++}
++
++export function expandCity(world) {
++  const group = new THREE.Group(); world.cityGroup.add(group);
++  // A 208-metre drivable boulevard, preserving the original hotel and shopfronts.
++  box(group, 216, .06, 26, 0x536254, 0, -.12, 15);
++  box(group, 208, .045, 8.2, 0x242b30, 0, -.035, 15.3);
++  box(group, 208, .045, 3, 0xa5a49b, 0, -.025, 9.7);
++  box(group, 208, .045, 3, 0xa5a49b, 0, -.025, 21);
++  for (let x = -100; x <= 100; x += 5) {
++    if (Math.abs(x) > 58) box(group, 2.3, .012, .16, 0xe1c56d, x, .012, 15.3);
++    if (Math.abs(x) < 40) continue;
++    const h = 5 + ((Math.abs(x) * 7) % 9);
++    box(group, 4.5, h, 5, [0xc9b390, 0x668d87, 0xaf8066][Math.abs(x / 5) % 3], x, h / 2, 26);
++    box(group, 4.7, .16, 1.7, 0x4a6d58, x, 2.6, 22.7);
++    for (let y = 3.7; y < h; y += 2) box(group, 2.7, 1, .04, 0x334650, x, y, 23.47);
++    if (x % 10 === 0) {
++      box(group, .09, 4.8, .09, 0x454b4c, x, 2.4, 20.2);
++      box(group, .6, .1, .3, 0xffedbc, x, 4.8, 20.2);
++      box(group, .8, .35, .8, 0x7b5340, x + 2, .18, 20.4);
++      const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(.68, 1), getMat(0x34644a, .95));
++      shrub.position.set(x + 2, .95, 20.4); group.add(shrub);
++    }
++  }
++  // Hotel material detailing: tiled skirting, door jambs and brushed-metal kitchen trims.
++  for (const x of [-2.7, 2.7]) box(group, .13, 3, .2, 0xb89457, x, 1.5, 8.2, .6);
++  for (let x = -10; x <= 10; x += .8) {
++    if (Math.abs(x) < 3) continue;
++    box(group, .76, .24, .035, x % 2 ? 0xc4b294 : 0xb2a18a, x, .18, 8.4);
++  }
++  for (const st of world.stations) {
++    if (st.type === 'pantry' || st.type === 'trash') continue;
++    box(group, 1.5, .04, .07, 0xb6c0c4, st.x, 1.04, st.z + .5, .8);
++  }
++}
++
++export class RideableBike {
++  constructor(scene) {
++    this.mesh = createBike(); this.mesh.position.set(4, 0, 10.1);
++    scene.add(this.mesh); this.active = false; this.speed = 0; this.heading = Math.PI / 2;
++    this.mesh.rotation.y = this.heading; this.lastCamera = 3;
++  }
++  toggle(player, state, toast) {
++    if (this.active) {
++      if (Math.abs(this.speed) > 1) { toast('🛑 ആദ്യം ബ്രേക്ക് ചെയ്ത് നിർത്തൂ'); return; }
++      this.active = false; this.speed = 0;
++      player.x = this.mesh.position.x; player.z = this.mesh.position.z < 15.3 ? 10 : 20.7; player.y = 0;
++      state.cameraMode = this.lastCamera; player.targetPos = null;
++      toast('🚶 ബൈക്കിൽ നിന്ന് ഇറങ്ങി'); return;
++    }
++    if (Math.hypot(player.x - this.mesh.position.x, player.z - this.mesh.position.z) > 2.7 || (player.y || 0) > .5) {
++      toast('🏍️ ബൈക്ക് ഹോട്ടലിന് മുന്നിൽ — അടുത്തേക്ക് നടക്കൂ'); return;
++    }
++    if (player.held) { toast('🍽️ ആദ്യം കയ്യിലെ ഭക്ഷണം കൗണ്ടറിൽ വെക്കൂ'); return; }
++    this.active = true; this.lastCamera = state.cameraMode; state.cameraMode = 1;
++    player.targetPos = null; toast('🏍️ W മുന്നോട്ട് · S ബ്രേക്ക്/റിവേഴ്‌സ് · A/D തിരിക്കുക · B ഇറങ്ങുക');
++  }
++  update(dt, throttle, steer, player, vehicles) {
++    if (!this.active) return;
++    this.speed = THREE.MathUtils.clamp(this.speed + throttle * dt * 10, -4, 17);
++    if (Math.abs(throttle) < .05) this.speed *= Math.exp(-1.8 * dt);
++    this.heading -= steer * dt * 1.65 * Math.min(Math.abs(this.speed) / 3, 1) * Math.sign(this.speed);
++    const oldX = this.mesh.position.x, oldZ = this.mesh.position.z;
++    this.mesh.position.x = THREE.MathUtils.clamp(oldX + Math.sin(this.heading) * this.speed * dt, -100, 100);
++    this.mesh.position.z = THREE.MathUtils.clamp(oldZ + Math.cos(this.heading) * this.speed * dt, 9.2, 21.4);
++    if (Math.abs(this.mesh.position.x) === 100 || this.mesh.position.z === 9.2 || this.mesh.position.z === 21.4) this.speed *= .8;
++    for (const v of vehicles) {
++      if (Math.abs(this.mesh.position.x - v.mesh.position.x) < (v.kind === 'bus' ? 2.8 : 1.8) && Math.abs(this.mesh.position.z - v.laneZ) < 1.25) {
++        this.mesh.position.set(oldX, 0, oldZ < 15.3 ? 10 : 20.6); this.speed = 0; break;
++      }
++    }
++    this.mesh.rotation.y = this.heading;
++    this.mesh.rotation.z = -steer * Math.min(Math.abs(this.speed) / 17, 1) * .12;
++    for (const wheel of this.mesh.userData.wheels) wheel.rotation.x += this.speed * dt / .32;
++    player.x = this.mesh.position.x; player.z = this.mesh.position.z; player.y = .38; player.rotY = this.heading;
++  }
++}
+--- /dev/null
++++ b/tests/city-stage1.mjs
+@@ -0,0 +1,24 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import { RideableBike, expandCity } from '../src/cityExpansion.js';
++import { createChefModel, createCustomerModel } from '../src/models.js';
++const scene = new THREE.Scene();
++const bike = new RideableBike(scene);
++const player = {x: 0, z: 0, y: 0, held: null};
++const state = {cameraMode: 3};
++const messages = []; const toast = text => messages.push(text);
++bike.toggle(player, state, toast); assert.equal(bike.active, false);
++player.x = 4; player.z = 10.1; player.held = {kind:'item'};
++bike.toggle(player, state, toast); assert.equal(bike.active, false);
++player.held = null; bike.toggle(player, state, toast); assert.equal(bike.active, true); assert.equal(state.cameraMode, 1);
++for (let i=0; i<60; i++) bike.update(1/60, 1, 0, player, []);
++assert.ok(bike.speed > 9 && player.x > 8);
++bike.toggle(player, state, toast); assert.equal(bike.active, true);
++for (let i=0; i<600; i++) bike.update(1/60, 1, .5, player, []);
++assert.ok(player.x >= -100 && player.x <= 100 && player.z >= 9.2 && player.z <= 21.4);
++bike.speed = 0; bike.toggle(player, state, toast); assert.equal(bike.active, false); assert.equal(state.cameraMode, 3); assert.equal(player.y, 0);
++const world = {cityGroup: new THREE.Group(), stations: []}; expandCity(world); assert.ok(world.cityGroup.children.length > 0);
++for (const model of [createChefModel(), createCustomerModel()]) {
++  model.traverse(mesh => { if(mesh.isMesh) assert.ok(mesh.geometry && mesh.material); });
++}
++console.log('PASS: bike proximity / occupied-hand guards, mounting, acceleration, moving-dismount guard, bounds, dismount camera restore, city and character construction.');
