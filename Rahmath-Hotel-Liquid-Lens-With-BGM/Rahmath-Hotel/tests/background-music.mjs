@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { BackgroundMusic } from '../src/backgroundMusic.js';
+const handlers=new Map(),doc={hidden:false,addEventListener:(k,v)=>handlers.set(k,v),removeEventListener:k=>handlers.delete(k)};
+let plays=0;const audio={paused:true,play(){plays++;this.paused=false;return Promise.resolve()},pause(){this.paused=true}};
+const b=new BackgroundMusic('test.mp3',{documentRef:doc,audioFactory:()=>audio});
+assert.equal(audio.volume,.12);assert.equal(audio.loop,true);b.setStarted(true);assert.equal(plays,0);
+handlers.get('pointerdown')();await new Promise(r=>setTimeout(r,0));assert.equal(plays,1);assert.equal(audio.paused,false);
+b.setMuted(true);assert.equal(audio.paused,true);assert.equal(audio.muted,true);
+b.setMuted(false);await new Promise(r=>setTimeout(r,0));assert.equal(plays,2);
+doc.hidden=true;handlers.get('visibilitychange')();assert.equal(audio.paused,true);
+doc.hidden=false;handlers.get('visibilitychange')();await new Promise(r=>setTimeout(r,0));assert.equal(plays,3);
+b.dispose();assert.equal(handlers.size,0);console.log('PASS background music: gesture gate, 12% volume, loop, mute/unmute, hidden tab pause/resume, cleanup.');

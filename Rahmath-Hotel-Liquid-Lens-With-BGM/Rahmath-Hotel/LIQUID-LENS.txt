@@ -1,0 +1,1 @@
+Revised clear pill-shaped glass buttons with bright rims, inset edge reflections, depth shadows and SVG backdrop lens displacement where supported. Browser support varies; CSS transparency and highlights remain as fallback. Green/navy menus retained. Includes BGM and salary update. No physical Android performance verification.
